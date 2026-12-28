@@ -6,11 +6,16 @@ const bucket='yuvalearn'
 let storage
 async function connect(){
   if(storage)return storage
-  const client=createClient(process.env.SUPABASE_URL || 'https://fkxrvsbozytnlcugkwhu.supabase.co',process.env.SUPABASE_SECRET_KEY,{
+  const url=(process.env.SUPABASE_URL?.trim() || 'https://fkxrvsbozytnlcugkwhu.supabase.co').replace(/\/+$/,'')
+  const key=process.env.SUPABASE_SECRET_KEY?.trim().replace(/^(['"])(.*)\1$/,'$2')
+  if(url!=='https://fkxrvsbozytnlcugkwhu.supabase.co')console.warn('Storage uses a custom project URL')
+  if(!key?.startsWith('sb_secret_'))console.warn('Storage key is not in Supabase secret key format')
+  const client=createClient(url,key,{
     auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}
   })
   const {data,error}=await client.storage.getBucket(bucket)
   if(error){
+    if(!/bucket not found/i.test(error.message))throw error
     const created=await client.storage.createBucket(bucket,{public:false})
     if(created.error)throw created.error
   }else if(!data||data.public!==false)throw Error('Expected a private bucket')
@@ -96,5 +101,6 @@ export default async function handler(req,res){
       return value===null?send(404):send(200,{data:value})
     }
     return send(400)
-  }catch(e){console.error('Storage',op,e.name);return send(502)}
+  }catch(e){const reason=['invalid api key','invalid jwt','unauthorized','forbidden','not found','row-level security','signature verification failed','already exists','private bucket','invalid key','access denied','invalid compact','invalid signature','fetch failed','invalid path','not authorized','permission denied','invalid token','invalid uuid'].find(t=>e.message?.toLowerCase().includes(t))
+    console.error('Storage',op,e.name,Number(e.statusCode||e.status)||0,reason||'other');return send(502)}
 }
