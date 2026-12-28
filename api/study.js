@@ -1,12 +1,41 @@
-import {get,put,del,list} from '@vercel/blob'
+import {createClient} from '@supabase/supabase-js'
 import {createHmac,timingSafeEqual,randomBytes} from 'node:crypto'
 
 const attempts=new Map()
-const options={access:'private',addRandomSuffix:false,allowOverwrite:true}
+const bucket='yuvalearn'
+let storage
+async function connect(){
+  if(storage)return storage
+  const client=createClient(process.env.SUPABASE_URL,process.env.SUPABASE_SECRET_KEY,{
+    auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}
+  })
+  const {data,error}=await client.storage.getBucket(bucket)
+  if(error){
+    const created=await client.storage.createBucket(bucket,{public:false})
+    if(created.error)throw created.error
+  }else if(!data||data.public!==false)throw Error('Expected a private bucket')
+  storage=client.storage.from(bucket)
+  return storage
+}
+async function checked(request){
+  const {data,error}=await request
+  if(error)throw error
+  return data
+}
 async function read(key){
-  const result=await get(key,{access:'private',useCache:false})
-  if(!result) return null
-  return new Response(result.stream).json()
+  const blob=await checked(storage.download(key))
+  return JSON.parse(await blob.text())
+}
+function put(key,json){
+  return checked(storage.upload(key,Buffer.from(json),{contentType:'application/json',cacheControl:'0',upsert:true}))
+}
+async function keysOf(dir){
+  const keys=[]
+  for(;;){
+    const batch=await checked(storage.list(dir,{limit:100,offset:keys.length,sortBy:{column:'name',order:'asc'}}))
+    keys.push(...batch.map(file=>dir+'/'+file.name))
+    if(batch.length<100)return keys
+  }
 }
 export default async function handler(req,res){
   res.setHeader('Cache-Control','private, no-store')
@@ -38,31 +67,28 @@ export default async function handler(req,res){
   const [token,sig]=(req.headers.cookie?.match(/(?:^|; )__Host-study=([^;]+)/)?.[1]||'').split('.')
   if(!sig||!eq(sig,mac('session:'+token))||!(Number(token.split('-')[0])>Date.now()))return send(401)
   try{
+    await connect()
     if(op==='list'){
-      const keys=[]
-      let cursor
-      do{
-        const page=await list({prefix:'meta/',cursor})
-        keys.push(...page.blobs.map(b=>b.pathname))
-        cursor=page.hasMore?page.cursor:null
-      }while(cursor)
-      return send(200,(await Promise.all(keys.map(read))).filter(Boolean))
+      const keys=await keysOf('meta')
+      const records=[]
+      for(let i=0;i<keys.length;i+=12)records.push(...await Promise.all(keys.slice(i,i+12).map(read)))
+      return send(200,records)
     }
     if(typeof id!=='string'||!/^([a-f0-9-]{36}|sample)$/.test(id))return send(400)
     const meta='meta/'+id+'.json'
     if(op==='save'&&data?.id===id&&JSON.stringify(data).length<50000){
-      await put(meta,JSON.stringify(data),options)
+      await put(meta,JSON.stringify(data))
       return send(200)
     }
     if(op==='remove'){
-      const group=await list({prefix:'source/'+id+'/'})
-      await del([meta,...group.blobs.map(b=>b.pathname)])
+      const group=await keysOf('source/'+id)
+      await checked(storage.remove([meta,...group]))
       return send(200)
     }
     if(!Number.isInteger(part)||part<0||part>40)return send(400)
     const key='source/'+id+'/'+part+'.json'
     if(op==='write'&&typeof data==='string'&&data.length<3500000){
-      await put(key,JSON.stringify(data),options)
+      await put(key,JSON.stringify(data))
       return send(200)
     }
     if(op==='read'){
