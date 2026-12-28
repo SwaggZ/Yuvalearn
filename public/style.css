@@ -104,3 +104,67 @@ section{margin-top:24px}h2{font-size:21px}.study,.login,dialog{padding:19px}.sou
 @media(max-width:390px){.heading h1{font-size:24px}.hero{padding:16px}.timer .primary{padding:10px}.tile{padding:12px}.heading .primary svg{display:none}}
 @media print{header,button,.actions,#notice{display:none!important}.study{border:none}main{padding:0}}
 dialog .timer{width:100%;margin-top:16px}.hero h2{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.hero p{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.login .brand{cursor:default}.source span{min-width:0}
+.visually{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.planner{display:grid;grid-template-columns:minmax(0,2fr) minmax(305px,1fr);gap:30px}
+.calendar,.overview,.stats>div{padding:20px 24px}
+.calendar .row{gap:4px}
+.days,.stats,.fields{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:8px}
+.days{margin-top:12px}
+.days button{display:flex;flex-direction:column;gap:1px;padding:10px 0;border-radius:16px;background:#f5f7f3}
+.days button.today{box-shadow:inset 0 0 0 2px #6fae94}
+.days button.picked{background:var(--green);color:white;box-shadow:none}
+.days button:hover{transform:translateY(-2px)}
+.days b{font-size:22px;font-family:Arial}
+.days small{direction:ltr;font-weight:400}
+.picked small{color:#e4f3e7}
+.overview{background:#def0e4;position:relative;overflow:hidden}
+.overview img{width:40%;position:absolute;left:6px;top:8px;max-height:107px}
+.overview h2{font-size:30px;margin:8px 0;max-width:62%}
+.overview p{color:#3a6156}
+.overview hr{border:0;border-top:1px solid #b8d7c6;margin:16px 0}
+.overview .link{padding:12px 0 0}
+.overview progress{margin-top:18px}
+.entry,.group,.blank{padding:18px 20px;background:white}
+.blank{border:1px dashed #c4d7ce;border-radius:16px}
+.entry+.entry,.group+.group{border-top:1px solid var(--line)}
+.entry{display:flex;align-items:center;gap:14px}
+.entry .row{gap:5px;flex-wrap:wrap}
+.entryText{flex:1;min-width:0;overflow-wrap:anywhere}
+.entryText b{display:block;font-size:18px}
+.entryText p{white-space:pre-wrap}
+.entryText .link{max-width:100%;white-space:normal;overflow-wrap:anywhere;text-align:right}
+.entry .icon{width:42px;height:42px;border-radius:13px}
+.entry .icon svg{width:22px}
+.check{padding:0;width:44px;height:44px;flex:none;position:relative;font-size:20px;color:white;z-index:0}
+.check:before{content:"";position:absolute;inset:8px;border-radius:9px;border:2px solid #a0b9ac;z-index:-1}
+.finished .check:before{background:var(--green);border-color:var(--green)}
+.finished .entryText b{text-decoration:line-through;color:var(--muted)}
+.stats{grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.stats>div:first-child{background:var(--mint)}
+.filters{margin:0 0 22px}
+.filters select{max-width:100%;margin-inline-start:auto}
+.fields{grid-template-columns:1.2fr 1fr}
+.fields label{min-width:0}
+#editor input,#editor select,#editor textarea{width:100%;min-width:0;margin:4px 0 10px;display:block;padding:9px}
+#editor textarea{min-height:65px}
+#editor .completion{display:flex;align-items:center;gap:10px;padding:4px 0 16px}
+#editor input[type=checkbox]{width:20px;height:20px;accent-color:var(--green);margin:0}
+aside .entry{flex-wrap:wrap;padding:14px}
+aside .entryText{min-width:130px}
+@media(max-width:960px){
+.planner{grid-template-columns:minmax(0,1fr);gap:20px}
+.planner aside{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+.planner aside section{margin:0}
+}
+@media(max-width:670px){
+.planner aside{display:block}.planner aside section{margin-top:22px}
+.calendar{padding:10px}.calendar .row button{padding:9px}
+.days{gap:4px;margin-top:6px}.days button{border-radius:11px;padding:6px 0}
+.days b{font-size:18px}.days small{font-size:12px}
+.entry{padding:12px 10px;gap:5px;flex-wrap:wrap}.entryText{min-width:140px}
+.entry .row{margin-inline-start:auto}.entry .row button{font-size:14px;padding:10px 8px}
+.entryText b{font-size:16px}.entryText small{font-size:13px}
+.stats{gap:6px}.stats>div{padding:12px 8px;border-radius:12px}.stats h2{font-size:17px}.stats p{font-size:13px}
+.filters{gap:3px}.filters button{padding:10px 8px;font-size:14px}.filters select{margin-top:8px;width:100%}
+.heading h1{font-size:23px}.heading .primary{flex:none}
+}
