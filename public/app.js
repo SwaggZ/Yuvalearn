@@ -1,3 +1,4 @@
+import {dayKey,dateOf,shift,sunday,totals,period,examples} from './journal.js'
 import {sample,extract,recap,quiz,shuffle} from './learn.js'
 const $=q=>document.querySelector(q),main=$('main'),header=$('header'),dialog=$('dialog')
 const paths={
@@ -38,12 +39,12 @@ function modal(title,html){
 async function api(op,args={}){
  const response=await fetch('/api/study',{method:'POST',headers:{'Content-Type':'application/json','X-Study':'1'},body:JSON.stringify({op,...args})})
  if(response.status===401&&op!=='login'&&view!=='login'&&!demo){login();throw Error('נא להתחבר מחדש')}
- if(!response.ok)throw Error(({401:'הסיסמה שגויה',503:'הכניסה הפרטית עדיין לא הוגדרה בשרת',502:'האחסון הפרטי אינו זמין כרגע',429:'יותר מדי ניסיונות. נסי שוב בעוד חמש דקות.'})[response.status]||'לא ניתן לסנכרן. נסי שוב.')
+ if(!response.ok)throw Error(({409:'היומן עודכן במכשיר אחר. רענני את העמוד לפני עריכה נוספת.',413:'היומן הגיע למגבלת האחסון.',401:'הסיסמה שגויה',503:'הכניסה הפרטית עדיין לא הוגדרה בשרת',502:'האחסון הפרטי אינו זמין כרגע',429:'יותר מדי ניסיונות. נסי שוב בעוד חמש דקות.'})[response.status]||'לא ניתן לסנכרן. נסי שוב.')
  return response.json()
 }
 function login(){
- dialog.close();header.innerHTML='';sources=[];current=null;demo=false;view='login';questions=[];clearTimer()
- main.innerHTML='<div class="gate"><div class="panel login">'+brand+img+'<h1>היי יובל, טוב שחזרת!</h1><p>היכנסי למרחב הלמידה הפרטי שלך</p><form><label>סיסמה<input required type="password" autocomplete="current-password"></label><button class="primary">'+icon('lock')+'כניסה למרחב שלי</button><div class="error" role="alert"></div></form>'+btn('demo','התנסות עם שיעור לדוגמה','','link')+'</div></div>'
+ journal={version:0,entries:[]};courseFilter='';selected=dayKey();dialog.close();header.innerHTML='';sources=[];current=null;demo=false;view='login';questions=[];clearTimer()
+ main.innerHTML='<div class="gate"><div class="panel login">'+brand+img+'<h1>היי יובל, טוב שחזרת!</h1><p>היכנסי למרחב הלמידה הפרטי שלך</p><form><label>סיסמה<input required type="password" autocomplete="current-password"></label><button class="primary">'+icon('lock')+'כניסה למרחב שלי</button><div class="error" role="alert"></div></form>'+btn('demo','התנסות ביומן לדוגמה','','link')+'</div></div>'
  $('form').onsubmit=async e=>{
   e.preventDefault();const button=$('form button');button.disabled=true
   try{await api('login',{data:$('input').value});await load()}
@@ -52,29 +53,154 @@ function login(){
 }
 async function load(){
  const local=demo
- const items=local?[]:await api('list')
+ const [items,plan]=local?[[],{version:0,entries:examples()}]:await Promise.all([api('list'),api('planner')])
  if(local!==demo)return
+ journal=plan;selected=dayKey();scope="week";courseFilter=""
  sources=items
  if(!sources.length)sources=[structuredClone(sample)]
  current=null;home()
 }
 function show(page,html){
  view=page;dialog.close()
- header.innerHTML='<div class="bar">'+brand+'<nav>'+[['home','בית'],['book','המקורות שלי'],['repeat','חזרות'],['chart','התקדמות']].map(([k,t])=>btn(k,t,k,k===page?'active':'')).join('')+'</nav><div class="row">'+btn('timer','<span id="tiny"></span>','time')+btn('account','י','','avatar')+'</div></div>'
+ header.innerHTML='<div class="bar">'+brand+'<nav>'+[['home','תכנון שבועי'],['chart','יומן למידה'],['book','מקורות']].map(([k,t])=>btn(k,t,k,k===page?'active':'')).join('')+'</nav><div class="row">'+btn('timer','<span id="tiny"></span>','time')+btn('account','י','','avatar')+'</div></div>'
  main.innerHTML=(demo?'<div class="split" style="margin-bottom:16px"><small>מצב הדגמה · בלי שמירה בענן</small>'+btn('logout','יציאה','out','link')+'</div>':'')+html
  window.scrollTo(0,0);tick()
 }
 function rows(arr,action='open'){
  return '<div class="list">'+arr.map(s=>btn(action+':'+s.id,'<span class="icon c'+(s.id==='sample'?1:2)+'">'+icon('file')+'</span><span>'+esc(s.title)+'<small>'+esc(s.course)+'</small></span><small>'+((s.missed||[]).length?s.missed.length+' לחזרה':s.result?esc(s.result):s.id==='sample'?'שיעור לדוגמה':'מקור אישי')+'</small>'+icon('arrow'),'','source')).join('')+'</div>'
 }
-function home(){
- sources.sort((a,b)=>b.updated-a.updated)
- const s=sources[0],date=new Date(),hour=date.getHours()
- const greet=hour<5?'לילה טוב':hour<12?'בוקר טוב':hour<17?'צהריים טובים':'ערב טוב'
- show('home','<div class="heading"><div><h1>'+greet+', יובל <span style="color:#d99022">'+icon('sun')+'</span></h1><p>'+date.toLocaleDateString('he-IL',{weekday:'long',day:'numeric',month:'long'})+'</p></div>'+upload+'</div><div class="tools"><div class="hero panel">'+img+'<div><span class="chip">'+icon('book')+(s.updated?'ממשיכות מאיפה שעצרת':'שיעור לדוגמה')+'</span><h2>'+esc(s.title)+'</h2><p>'+esc(s.course)+'</p>'+btn('open:'+s.id,(s.updated?'המשך למידה':'נתחיל ללמוד')+icon('arrow'),'','primary')+'</div></div>'+timerHTML()+'</div><section><h2>איך בא לך ללמוד?</h2>'+cards()+'</section><section><div class="split"><h2>מקורות אחרונים</h2>'+btn('book','לכל המקורות'+icon('arrow'),'','link')+'</div>'+rows(sources.slice(0,4))+'</section>')
+
+let journal={version:0,entries:[]},selected=dayKey(),scope='week',courseFilter='',saving=false
+const fmt=n=>n<60?n+' דק׳':Math.floor(n/60)+' שע׳'+(n%60?' ו־'+n%60+' דק׳':'')
+const pretty=day=>dateOf(day).toLocaleDateString('he-IL',{day:'numeric',month:'short'})
+const labelDay=day=>day===dayKey()?'היום':dateOf(day).toLocaleDateString('he-IL',{weekday:'long',day:'numeric',month:'long'})
+const courseNames=()=>[...new Set([...journal.entries.map(e=>e.course),...sources.filter(s=>s.id!=='sample').map(s=>s.course)])].sort()
+const kindName={plan:'משימת למידה',log:'תיעוד למידה',exam:'מבחן או בוחן'}
+const logButton=()=>btn('logNew','תיעוד למידה','plus','primary')
+function entryList(arr,empty){
+ return arr.length?'<div class="list">'+arr.map(x=>{
+  const plan=x.kind==='plan',exam=x.kind==='exam'
+  const spent=totals(journal.entries.filter(e=>e.task===x.id)).actual
+  const meta=[pretty(x.date),esc(x.course),exam?'מבחן / בוחן':plan?'תכנון של '+fmt(x.minutes):fmt(x.minutes)+' בפועל',plan&&spent?'נלמדו '+fmt(spent):''].filter(Boolean).join(' · ')
+  const source=sources.find(s=>s.id===x.source)
+  return `<div class="entry ${x.done?'finished':''}">
+    ${plan?btn('toggle:'+x.id,x.done?'✓':'<span class="visually">סימון כהושלם</span>','','check'):`<span class="icon ${exam?'c2':'c3'}">${icon(exam?'quiz':'time')}</span>`}
+    <div class="entryText"><small>${meta}</small><b>${esc(x.topic)}</b>${x.notes?'<p>'+esc(x.notes)+'</p>':''}
+    ${source?btn('open:'+source.id,esc(source.title),'file','link'):''}</div>
+    <div class="row">${plan?btn('record:'+x.id,'תיעוד','time','active'):''}${btn('modify:'+x.id,'עריכה','','link')}</div></div>`
+ }).join('')+'</div>':`<p class="blank">${empty}</p>`
 }
+function home(){
+ const today=dayKey(),start=sunday(selected),entries=journal.entries
+ const daily=entries.filter(e=>e.date===selected),plans=daily.filter(e=>e.kind==='plan'),logs=daily.filter(e=>e.kind==='log')
+ const late=entries.filter(e=>e.kind==='plan'&&!e.done&&e.date<today).sort((a,b)=>a.date.localeCompare(b.date))
+ const exams=entries.filter(e=>e.kind==='exam'&&e.date>=today).sort((a,b)=>a.date.localeCompare(b.date))
+ const t=totals(daily),week=totals(period(entries,'week',selected))
+ const days=Array.from({length:7},(_,i)=>{
+  const day=shift(start,i),items=entries.filter(e=>e.date===day),total=totals(items)
+  return btn('day:'+day,`<span>${['א׳','ב׳','ג׳','ד׳','ה׳','ו׳','ש׳'][i]}</span><b>${dateOf(day).getDate()}</b><small>${items.some(e=>e.kind==='exam')?'מבחן':total.tasks?total.done+' / '+total.tasks:total.actual?'✓':'–'}</small>`,'',day===selected?'picked':day===today?'today':'')
+ }).join('')
+ const title=selected===today?'היום שלי':labelDay(selected)
+ show('home',`<div class="heading"><div><h1>היי יובל, מה בתוכנית?</h1><p>${dateOf(today).toLocaleDateString('he-IL',{weekday:'long',day:'numeric',month:'long'})}</p></div>${logButton()}</div>
+ <div class="planner">
+ <div>
+ <div class="panel calendar"><div class="split"><div class="row">${btn('weekBack','<span class="visually">שבוע קודם</span>','back')}<b>${pretty(start)} – ${pretty(shift(start,6))}</b>${btn('weekNext','<span class="visually">שבוע הבא</span>','arrow')}</div>${btn('day:'+today,'היום','','link')}</div><div class="days">${days}</div></div>
+ <section><div class="split"><h2>${title}</h2>${btn('planNew','הוספת משימה','plus','outline')}</div>
+ ${entryList([...daily.filter(x=>x.kind==='exam'),...plans],'אין משימות ליום הזה. אפשר להוסיף נושא, שיעור או חומר קריאה.')}
+ </section>
+ ${selected===today&&late.length?`<section><h2>נשאר להשלים · ${late.length}</h2>${entryList(late)}</section>`:''}
+ <section><h2>מה למדתי ${selected===today?'היום':'באותו יום'}?</h2>${entryList(logs,'עדיין אין תיעוד ליום הזה.')}</section>
+ </div>
+ <aside>
+ <div class="panel overview"><div class="split"><b>${selected===today?'למדתי היום':pretty(selected)}</b>${img}</div><h2>${fmt(t.actual)}</h2>
+ <p>תכננתי ${fmt(t.planned)}</p><progress value="${t.done}" max="${t.tasks||1}"></progress><p>${t.tasks?`השלמתי ${t.done} מתוך ${t.tasks} משימות`:'אין משימות מתוכננות'}</p>
+ <hr><b>השבוע הזה</b><p>${fmt(week.actual)} בפועל · ${fmt(week.planned)} בתכנון</p>${btn('chart','פירוט לפי קורס'+icon('arrow'),'','link')}</div>
+ <section><div class="split"><h2>מבחנים קרובים</h2>${btn('examNew','הוספה','plus','link')}</div>${entryList(exams,'אפשר להוסיף מועדי מבחנים ולתכנן את השבוע לפיהם.')}</section>
+ </aside></div>`)
+}
+function report(){
+ const filtered=period(journal.entries,scope).filter(x=>!courseFilter||x.course===courseFilter)
+ const t=totals(filtered)
+ const groups=[...new Set(filtered.map(x=>x.course))].map(course=>({course,...totals(filtered.filter(x=>x.course===course))})).sort((a,b)=>b.actual-a.actual)
+ const logs=filtered.filter(x=>x.kind==='log').reverse().sort((a,b)=>b.date.localeCompare(a.date))
+ show('chart',`<div class="heading"><h1>יומן למידה</h1>${logButton()}</div>
+ <div class="actions filters">${[['today','היום'],['week','השבוע'],['month','החודש'],['all','כל התקופה']].map(([k,l])=>btn('period:'+k,l,'',scope===k?'active':'')).join('')}
+ <select id="courseFilter" aria-label="סינון לפי קורס"><option value="">כל הקורסים</option>${courseNames().map(c=>`<option ${courseFilter===c?'selected':''}>${esc(c)}</option>`).join('')}</select></div>
+ <div class="stats">${[['זמן למידה בפועל',fmt(t.actual)],['זמן מתוכנן',fmt(t.planned)],['משימות שהושלמו',t.done+' מתוך '+t.tasks]].map(([k,v])=>`<div class="panel"><p>${k}</p><h2>${v}</h2></div>`).join('')}</div>
+ <section><h2>חלוקה לפי קורס</h2><div class="list">${groups.map(g=>`<div class="group"><div class="split"><b>${esc(g.course)}</b><b>${fmt(g.actual)}</b></div><progress value="${g.actual}" max="${Math.max(1,t.actual)}"></progress><small>תכנון · ${fmt(g.planned)} · הושלמו ${g.done} מתוך ${g.tasks} משימות</small></div>`).join('')||'<p class="blank">אין נתונים לתקופה הזו.</p>'}</div></section>
+ <section><h2>מפגשי למידה · ${logs.length}</h2>${entryList(logs,'כאן יופיעו הנושאים והזמן שתיעדת.')}</section>
+ <section><h2>משימות פתוחות בתקופה</h2>${entryList(filtered.filter(e=>e.kind==='plan'&&!e.done),'אין משימות פתוחות בתקופה הזו.')}</section>`)
+ $('#courseFilter').onchange=e=>{courseFilter=e.target.value;report()}
+}
+
+
+async function persist(entries){
+ if(saving)return
+ saving=true
+ const before=journal
+ const submit=dialog.querySelector('button[type=submit]')
+ if(submit)submit.disabled=true
+ try{
+  const {version}=demo?{version:before.version+1}:await api('planSave',{data:{entries,version:before.version}})
+  if(before!==journal)return
+  journal={version,entries}
+  if(!courseNames().includes(courseFilter))courseFilter=''
+  if(view==='chart')report();else home()
+  notice(demo?'עודכן בהדגמה בלבד':'נשמר ביומן')
+ }catch(err){notice(err.message)}
+ finally{saving=false;if(submit)submit.disabled=false}
+}
+function editor(kind,old,task,preset){
+ const base=old||task||{},log=kind==='log',plan=kind==='plan'
+ const date=old?.date||(log&&(task||selected>dayKey()||view==='chart')?dayKey():selected)
+ const linked=task||journal.entries.find(e=>e.id===old?.task)
+ const choices=sources.filter(s=>s.id!=='sample')
+ modal((old?'עריכת ':'')+kindName[kind],`<form id="editor">
+ <label>קורס<input name="course" required maxlength="80" list="known" value="${esc(base.course||'')}" placeholder="שם הקורס"></label>
+ <datalist id="known">${courseNames().map(c=>'<option>'+esc(c)+'</option>').join('')}</datalist>
+ <label>${log?'מה למדת?':plan?'מה תרצי ללמוד?':'שם הבחינה'}<input required name="topic" maxlength="180" value="${esc(base.topic||'')}" placeholder="${kind==='exam'?'מבחן סיום':'שיעור, נושא או פרק לקריאה'}"></label>
+ <div class="fields"><label>תאריך<input required type="date" name="date" value="${date}" ${log?'max="'+dayKey()+'"':''}></label>
+ ${kind==='exam'?'':`<label>${log?'דקות בפועל':'דקות בתכנון'}<input type="number" inputmode="numeric" min="1" max="1440" required name="minutes" placeholder="דקות נטו" value="${old?.minutes||preset||(log?'':25)}"></label>`}</div>
+ ${plan&&!old?'<label>חזרה שבועית<select name="weeks"><option value="1">פעם אחת</option>'+Array.from({length:15},(_,i)=>'<option value="'+(i+2)+'">כל שבוע במשך '+(i+2)+' שבועות</option>').join('')+'</select></label>':''}
+ ${choices.length?`<label>מקור מקושר<select name="source"><option value="">ללא מקור</option>${choices.map(s=>`<option value="${s.id}" ${base.source===s.id?'selected':''}>${esc(s.title)}</option>`).join('')}</select></label>`:''}
+ <label>${log?'איפה עצרת ומה נשאר לחזק?':'הערות'}<textarea name="notes" maxlength="600" rows="2">${esc(old?.notes||'')}</textarea></label>
+ ${linked||plan?`<label class="completion"><input name="done" type="checkbox" ${(linked||old)?.done?'checked':''}>המשימה הושלמה</label>`:''}
+ <button class="primary" type="submit">שמירה ביומן</button>
+ ${old?btn('removeEntry:'+old.id,'מחיקת הרשומה','','error'):''}</form>`)
+ const form=$('#editor')
+ form.onsubmit=e=>{
+  e.preventDefault()
+  const f=new FormData(form),course=f.get('course').trim(),topic=f.get('topic').trim()
+  if(!course||!topic)return notice('יש למלא קורס ונושא')
+  const entries=journal.entries.map(x=>x.id===linked?.id?{...x,done:f.has('done')}:x)
+  for(let i=0;i<Number(f.get('weeks')||1);i++){
+   const item={id:old?.id||crypto.randomUUID(),kind,course,topic,date:shift(f.get('date'),7*i),minutes:Number(f.get('minutes')),notes:f.get('notes').trim(),source:f.get('source')||'',task:linked?.id||'',done:plan&&f.has('done')}
+   if(old)entries[entries.findIndex(x=>x.id===old.id)]=item
+   else entries.push(item)
+  }
+  selected=f.get('date')
+  persist(entries)
+ }
+}
+async function plannerAction(a,id){
+ const entries=journal.entries,x=entries.find(e=>e.id===id)
+ if(a==='day'){selected=id;home()}
+ else if(a==='weekBack'||a==='weekNext'){selected=shift(selected,a==='weekNext'?7:-7);home()}
+ else if(a==='period'){scope=id;report()}
+ else if(a==='planNew')editor('plan')
+ else if(a==='logNew')editor('log')
+ else if(a==='examNew')editor('exam')
+ else if(a==='record')editor('log',null,x)
+ else if(a==='modify')editor(x.kind,x)
+ else if(a==='toggle')await persist(entries.map(e=>e===x?{...e,done:!e.done}:e))
+ else if(a==='removeEntry')modal('למחוק את הרשומה?',`<p>${esc(x.topic)} · ${pretty(x.date)}</p><p>רק הרשומה הזאת תימחק. שאר התיעוד והמקורות יישמרו.</p>`+btn('erase:'+id,'מחיקה','','error outline'))
+ else if(a==='erase')await persist(entries.filter(e=>e!==x))
+ else return false
+ return true
+}
+
 function library(){
- show('book','<div class="heading"><h1>המקורות שלי</h1>'+upload+'</div><input type="search" placeholder="חיפוש לפי שם או קורס"><div id="results">'+rows(sources)+'</div>')
+ show('book','<div class="heading"><h1>המקורות שלי</h1>'+upload+'</div><input type="search" placeholder="חיפוש לפי שם או קורס"><div id="results">'+rows(sources)+'</div><section><div class="split"><h2>כלי לימוד</h2>'+btn("results","תוצאות בחנים","","link")+'</div>'+cards()+'</section>')
  $('input').oninput=e=>{
   const arr=sources.filter(s=>(s.title+' '+s.course).toLowerCase().includes(e.target.value.trim().toLowerCase()))
   $('#results').innerHTML=arr.length?rows(arr):'לא נמצאו מקורות'
@@ -228,16 +354,19 @@ document.onclick=async e=>{
  if(!button||button.disabled)return
  const [a,id]=button.dataset.a.split(':')
  try{
+  if(saving)return
   if(a==='close')return dialog.close()
   if(view==='login'&&a!=='demo')return
   if(a==='demo'){demo=true;return await load()}
-  if(a==='home')return home()
+  if(a==='home'){selected=dayKey();return home()}
+  if(await plannerAction(a,id))return
   if(a==='account')return modal('החשבון שלי',btn('logout','יציאה מהמרחב','out','wide stack outline'))
   if(a==='logout'){await pending;if(!demo)await api('logout');return login()}
   if(a==='book')return library()
-  if(a==='chart'){
+  if(a==='chart'){scope='week';courseFilter='';return report()}
+  if(a==='results'){
    const total=sources.reduce((n,s)=>n+(s.total||0),0),correct=sources.reduce((n,s)=>n+(s.correct||0),0)
-   show('chart','<div class="heading"><h1>ההתקדמות שלי</h1></div><div class="panel" style="padding:24px"><h2>'+(total?correct+' תשובות נכונות מתוך '+total:'עדיין אין תוצאות')+'</h2><progress value="'+correct+'" max="'+(total||1)+'"></progress><p>כל ניסיונות התרגול, כולל חזרות</p></div><section><h2>לפי מקור</h2>'+rows(sources)+'</section>')
+   show('book','<div class="heading"><h1>תוצאות בחנים</h1></div><div class="panel" style="padding:24px"><h2>'+(total?correct+' תשובות נכונות מתוך '+total:'עדיין אין תוצאות')+'</h2><progress value="'+correct+'" max="'+(total||1)+'"></progress><p>כל ניסיונות התרגול, כולל חזרות</p></div><section><h2>לפי מקור</h2>'+rows(sources)+'</section>')
    return
   }
   if(a==='upload'||a==='edit')return uploader(a==='edit')
@@ -252,7 +381,8 @@ document.onclick=async e=>{
   if(a==='answer')return answer(Number(id))
   if(a==='next')return next()
   if(a==='print')return window.print()
-  if(a==='timer'){modal('למידה והפסקה',timerHTML());tick()}
+  if(a==='timer'){modal('למידה והפסקה',timerHTML()+btn('logTimer','תיעוד זמן למידה','note','wide stack outline'));tick()}
+  if(a==='logTimer'){const elapsed=rest?duration:Math.round((duration*60-remaining)/60);if(!rest)clearTimer();selected=dayKey();editor('log',null,null,elapsed)}
   if(a==='start'){until=until?0:Date.now()+remaining*1000;tick()}
   if(a==='reset'){clearTimer();tick()}
  }catch(err){notice(err.message)}
