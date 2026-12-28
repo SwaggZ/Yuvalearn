@@ -25,21 +25,6 @@ async function verify(){
   if(!Array.isArray(materials))throw Error('Course index unavailable')
   console.log('Verified private course index',materials.length)
   await request('planner')
-  // One-time private import into an empty journal. Never overwrite an existing file.
-  const journal=await request('planner')
-  if(journal.version===0&&!journal.entries.length){
-    const {createClient}=await import('@supabase/supabase-js')
-    const remote=createClient(process.env.SUPABASE_URL?.trim()||'https://fkxrvsbozytnlcugkwhu.supabase.co',process.env.SUPABASE_SECRET_KEY.trim().replace(/^(['"])(.*)\1$/,'$2'))
-    const {data,error}=await remote.from('planner_imports').select('entries').eq('id',1).single()
-    if(error||!data?.entries?.length)throw Error('Import unavailable')
-    const entries=data.entries
-    if(new Set(entries.map(x=>x.id)).size!==entries.length||entries.some(x=>x.done||!['exam','plan'].includes(x.kind)))throw Error('Invalid schedule')
-    const upload=await remote.storage.from('yuvalearn').upload('planner/journal.json',Buffer.from(JSON.stringify({version:1,entries})),{cacheControl:'0',contentType:'application/json',upsert:false})
-    if(upload.error)throw Error('Journal creation failed')
-    const saved=await request('planner')
-    if(JSON.stringify(saved.entries)!==JSON.stringify(entries))throw Error('Journal verification failed')
-    console.log('Verified planner import',saved.entries.length)
-  }
   console.log('Verified planner access')
   const marker=randomUUID()
   await request('write',{part:0,data:marker})
