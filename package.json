@@ -1,0 +1,7 @@
+{
+  "name":"yuvalearn",
+  "private":true,
+  "type":"module",
+  "scripts":{"build":"mkdir -p public/vendor && cp node_modules/pdfjs-dist/legacy/build/pdf.mjs node_modules/pdfjs-dist/legacy/build/pdf.worker.mjs public/vendor/ && cp node_modules/fflate/esm/browser.js public/vendor/zip.js && cp node_modules/@fontsource-variable/heebo/files/heebo-hebrew-wght-normal.woff2 public/vendor/heebo.woff2"},
+  "dependencies":{"@vercel/blob":"latest","pdfjs-dist":"^5.4.296","fflate":"^0.8.2","@fontsource-variable/heebo":"^5.2.5"}
+}
