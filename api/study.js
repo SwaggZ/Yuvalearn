@@ -84,7 +84,7 @@ export default async function handler(req,res){
       const journal=exists?await read(path):{version:0,entries:[]}
       if(op==='planner'){
         // Read-only guidance stays separate from editable notes and tracked minutes.
-        const guides=await checked(database.from('daily_guides').select('task_id,course,original,title,action,links'))
+        const guides=await checked(database.from('daily_guides').select('task_id,course,original,title,action,links,focus'))
         return send(200,{...journal,guides})
       }
       if(data?.version!==journal.version)return send(409)
