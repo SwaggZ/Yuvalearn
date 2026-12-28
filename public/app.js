@@ -19,8 +19,8 @@ const paths={
 const icon=k=>k?'<svg aria-hidden="true" viewBox="0 0 24 24" fill="'+(k==='play'?'currentColor':'none')+'" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="'+paths[k]+'"/></svg>':''
 const brand='<button class="brand" data-a="home"><svg viewBox="0 0 44 44" fill="#297860"><path d="M22 23C17 8 10 15 6 5Q24 2 22 23M23 20Q22 2 39 4Q35 17 23 20M2 17Q13 16 21 25V41Q14 35 2 34ZM42 17Q31 16 23 25V41Q30 35 42 34Z"/></svg>Yuvalearn</button>'
 const esc=x=>String(x).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;')
-const btn=(a,label,k='',c='')=>'<button type="button" class="'+c+'" data-a="'+a+'">'+icon(k)+label+'</button>'
-const close=btn('close','<span hidden>סגירה</span>','close')
+const btn=(a,label,k='',c='')=>'<button '+(a==='timer'?'aria-label="טיימר ריכוז" ':a==='account'?'aria-label="חשבון" ':'')+'type="button" class="'+c+'" data-a="'+a+'">'+icon(k)+label+'</button>'
+const close=btn('close','','close').replace('<button','<button aria-label="סגירה"')
 const img='<img src="/cat.svg" alt="">'
 const upload=btn('upload','הוספת מקור','plus','primary')
 const modes=[['bus','חזרה באוטובוס','עד 10 דקות קריאה'],['note','סיכום למחברת','נקודות קצרות להעתקה'],['quiz','בוחן עצמי','שאלות עם משוב מיידי'],['repeat','חזרה על טעויות','תרגול ממוקד לחיזוק']]
@@ -51,7 +51,10 @@ function login(){
  }
 }
 async function load(){
- sources=demo?[]:await api('list')
+ const local=demo
+ const items=local?[]:await api('list')
+ if(local!==demo)return
+ sources=items
  if(!sources.length)sources=[structuredClone(sample)]
  current=null;home()
 }
@@ -79,13 +82,16 @@ function library(){
 }
 function save(s){
  s.updated=Date.now()
- const {text,...data}=s
+ const {text,...data}=structuredClone(s)
  if(!demo)pending=pending.then(()=>api('save',{id:s.id,data})).catch(()=>notice('השינויים לא נשמרו בענן. בדקי את החיבור.'))
 }
 async function openSource(id,action='open'){
  const s=sources.find(x=>x.id===id)
  if(!s)return
- if(!s.text)s.text=id==='sample'?sample.text:(await api('read',{id,part:0})).data
+ if(!s.text){
+  s.text=id==='sample'?sample.text:(await api('read',{id,part:0})).data
+  if(!sources.includes(s))return
+ }
  current=s;save(s);dialog.close()
  if(action!=='open')return study(action)
  show('book',btn('book','למקורות שלי','back','link')+'<div class="heading"><div><p>'+esc(s.course)+'</p><h1>'+esc(s.title)+'</h1></div></div>'+cards()+'<section class="study"><div class="split"><h2>טקסט המקור</h2>'+btn('edit','עריכה','note','link')+'</div><div class="actions">'+(s.parts?btn('download','הורדת הקובץ המקורי','file','outline'):'')+(id!=='sample'?btn('delete','מחיקת מקור','','error'):'')+'</div><p dir="auto">'+esc(s.text)+'</p></section>')
@@ -196,7 +202,7 @@ async function download(){
 let duration=25,rest=false,remaining=1500,until=0
 function clearTimer(){until=0;rest=false;remaining=duration*60}
 function timerHTML(){
- return '<div class="panel timer"><div class="split"><h3>'+icon('time')+'טיימר ריכוז</h3><select aria-label="דקות למידה והפסקה" dir="ltr"><option value="25">25 / 5</option><option value="50" '+(duration===50?'selected':'')+'>50 / 10</option></select></div><div><div dir="ltr" class="clock"></div><small class="phase"></small></div><div class="row">'+btn('start','','','primary')+btn('reset','<span hidden>איפוס</span>','reset','outline')+'</div></div>'
+ return '<div class="panel timer"><div class="split"><h3>'+icon('time')+'טיימר ריכוז</h3><select aria-label="דקות למידה והפסקה" dir="ltr"><option value="25">25 / 5</option><option value="50" '+(duration===50?'selected':'')+'>50 / 10</option></select></div><div><div dir="ltr" class="clock"></div><small class="phase"></small></div><div class="row">'+btn('start','','','primary')+btn('reset','','reset','outline').replace('<button','<button aria-label="איפוס"')+'</div></div>'
 }
 function tick(){
  if(until){
@@ -237,7 +243,7 @@ document.onclick=async e=>{
   if(a==='upload'||a==='edit')return uploader(a==='edit')
   if(a==='download')return await download()
   if(a==='delete')return modal('למחוק את המקור?', '<p>הקובץ וכל נתוני התרגול שלו יימחקו לצמיתות.</p>'+btn('confirm','כן, למחוק','','error outline'))
-  if(a==='confirm'){await pending;await api('remove',{id:current.id});sources=sources.filter(s=>s.id!==current.id);if(!sources.length)sources=[structuredClone(sample)];return home()}
+  if(a==='confirm'){const target=current.id;await pending;await api('remove',{id:target});sources=sources.filter(s=>s.id!==target);if(!sources.length)sources=[structuredClone(sample)];return home()}
   if(a==='open'||(id&&a!=='answer'))return await openSource(id,a)
   if(modes.some(m=>m[0]===a)){
    if(button.closest('nav')||!current||!['study','book'].includes(view)||dialog.open||!$('.study'))return choose(a)
