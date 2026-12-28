@@ -36,7 +36,11 @@ async function verify(){
 }
 if(process.env.VERCEL_ENV==='production'){
   if(!process.env.YUVALEARN_PASSWORD?.trim())throw Error('Missing production YUVALEARN_PASSWORD')
-  if(!process.env.SUPABASE_SECRET_KEY)throw Error('Missing production SUPABASE_SECRET_KEY')
+  if(!process.env.SUPABASE_SECRET_KEY){
+    const alternatives=['SUPABASE_SERVICE_ROLE_KEY','SUPABASE_SERVICE_KEY','SUPABASE_ANON_KEY','NEXT_PUBLIC_SUPABASE_URL','NEXT_PUBLIC_SUPABASE_ANON_KEY','SUPABASE_KEY','SUPABASE_SECRET_KEY ']
+    console.log('Recognized Supabase configuration names:',alternatives.filter(key=>process.env[key]).join(', ')||'none')
+    throw Error('Missing production SUPABASE_SECRET_KEY')
+  }
   await verify()
   console.log('Yuvalearn production checks passed')
 }
