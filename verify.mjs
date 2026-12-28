@@ -21,6 +21,11 @@ async function verify(){
   await request('read',{part:0},401)
   await request('login',{data:process.env.YUVALEARN_PASSWORD})
   console.log('Verified session gate')
+  const materials=await request('materials')
+  if(!Array.isArray(materials))throw Error('Course index unavailable')
+  console.log('Verified private course index',materials.length)
+  await request('planner')
+  console.log('Verified planner access')
   const marker=randomUUID()
   await request('write',{part:0,data:marker})
   try{
