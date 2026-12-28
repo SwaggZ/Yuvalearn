@@ -72,10 +72,15 @@ export function shuffle(values){
  return arr
 }
 export function quiz(text){
- const pool=[...new Set(terms(text))]
+ const pool=shuffle([...new Set(terms(text))])
  return [...new Set(units(text))].filter(s=>s.length<450&&terms(s).length>=2).map((s,i)=>{
   const answer=terms(s).sort((a,b)=>b.length-a.length)[0]
-  const options=shuffle(pool.filter(w=>!s.includes(w))).slice(0,3)
+  const options=[]
+  const start=Math.floor(Math.random()*pool.length)
+  for(let offset=0;offset<pool.length&&options.length<3;offset++){
+   const candidate=pool[(start+offset)%pool.length]
+   if(!s.includes(candidate))options.push(candidate)
+  }
   return {i,s,answer,options:shuffle([answer,...options]),prompt:s.replaceAll(answer,'____')}
  }).filter(q=>q.options.length>1)
 }
