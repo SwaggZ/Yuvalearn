@@ -6,7 +6,7 @@ const bucket='yuvalearn'
 let storage
 async function connect(){
   if(storage)return storage
-  const client=createClient(process.env.SUPABASE_URL,process.env.SUPABASE_SECRET_KEY,{
+  const client=createClient(process.env.SUPABASE_URL || 'https://fkxrvsbozytnlcugkwhu.supabase.co',process.env.SUPABASE_SECRET_KEY,{
     auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false}
   })
   const {data,error}=await client.storage.getBucket(bucket)
@@ -42,7 +42,7 @@ export default async function handler(req,res){
   const send=(status,data={})=>res.status(status).json(data)
   if(req.method!=='POST'||req.headers['x-study']!=='1'||(req.headers.origin&&new URL(req.headers.origin).host!==req.headers.host))return send(403)
   const password=process.env.YUVALEARN_PASSWORD
-  if(!password||password.length<14)return send(503)
+  if(!password?.trim())return send(503)
   const mac=value=>createHmac('sha256',password).update(value).digest('hex')
   const eq=(a,b)=>timingSafeEqual(Buffer.from(mac(a)),Buffer.from(mac(b)))
   const {op,id,part,data}=req.body||{}
