@@ -3,7 +3,7 @@ import {createHmac,timingSafeEqual,randomBytes} from 'node:crypto'
 
 const attempts=new Map()
 const bucket='yuvalearn'
-let storage
+let storage, database
 async function connect(){
   if(storage)return storage
   const url=(process.env.SUPABASE_URL?.trim() || 'https://fkxrvsbozytnlcugkwhu.supabase.co').replace(/\/+$/,'')
@@ -19,6 +19,7 @@ async function connect(){
     const created=await client.storage.createBucket(bucket,{public:false})
     if(created.error)throw created.error
   }else if(!data||data.public!==false)throw Error('Expected a private bucket')
+  database=client
   storage=client.storage.from(bucket)
   return storage
 }
@@ -73,6 +74,10 @@ export default async function handler(req,res){
   if(!sig||!eq(sig,mac('session:'+token))||!(Number(token.split('-')[0])>Date.now()))return send(401)
   try{
     await connect()
+    if(op==='materials'){
+      const items=await checked(database.from('semester_materials').select('id,course,topic,kind'))
+      return send(200,items)
+    }
     if(op==='planner'||op==='planSave'){
       const path='planner/journal.json'
       const exists=(await keysOf('planner')).includes(path)
