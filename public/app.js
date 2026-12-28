@@ -83,21 +83,33 @@ function courses(){
  const folders=materials.filter(m=>m.kind==='course')
  if(!folders.some(f=>f.id===activeCourse))activeCourse=folders[0]?.id
  const chosen=folders.find(f=>f.id===activeCourse)
+ const extras=new Map()
+ for(const g of guides.values()){
+  if(g.course!==chosen?.course)continue
+  for(const link of [...g.links,g.focus?.supplement]){
+   if(link?.library)extras.set(link.library,link)
+  }
+ }
+ const uploads=sources.filter(s=>s.id!=='sample'&&s.course===chosen?.course)
  const list=materials.filter(m=>m.kind!=='course'&&m.course===chosen?.course)
  const num=m=>Number(m.topic.match(/\d+/)?.[0]||999)
  list.sort((a,b)=>num(a)-num(b)||a.kind.localeCompare(b.kind)||a.topic.localeCompare(b.topic,'he'))
- const forItem=m=>journal.entries.filter(e=>e.material===m.id||guidance(e)?.links.some(link=>link.drive===m.id))
- const finished=m=>forItem(m).some(e=>e.done)
+ const forItem=m=>journal.entries.filter(e=>e.material===m.id||!e.available&&!guidance(e)?.focus?.writing&&guidance(e)?.links.some(link=>link.drive===m.id))
+ const finished=m=>forItem(m).some(e=>e.kind==='log'&&!e.task&&e.material===m.id&&e.done)
  const content=list.map(m=>{
   const entries=forItem(m),spent=totals(entries).actual,done=finished(m)
   const planned=entries.find(e=>e.kind==='plan'&&!e.done)
-  const status=done?'הושלם':spent?'בתהליך':planned?'בתכנון':'ללא תיעוד'
+  const status=done?'הושלם':spent||entries.some(e=>e.done)?'בתהליך':planned?'בתכנון':'ללא תיעוד'
   return `<div class="entry material"><div class="entryText"><small>${m.kind==='reading'?'חומר קריאה':'שיעור'} · ${status}${spent?' · '+fmt(spent):''}${planned?' · מתוכנן ל־'+pretty(planned.date):''}</small><b>${esc(m.topic)}</b>${driveLink(m)}</div><div class="row">${btn('scheduleFile:'+m.id,'תכנון','plus','outline')}${btn('logFile:'+m.id,'תיעוד','time','active')}</div></div>`
  }).join('')
  show('courses',`<div class="heading"><div><h1>הקורסים שלי</h1><p>מעקב לפי שיעורים וקטעי קריאה</p></div>${logButton()}</div>
  <div class="actions filters">${folders.map(f=>btn('course:'+f.id,esc(f.course),'',chosen===f?'active':'outline')).join('')}</div>
- ${chosen?`<div class="split"><h2>${esc(chosen.course)}</h2>${driveLink(chosen)}</div><p class="stack">הושלמו ${list.filter(finished).length} מתוך ${list.length} קבצים · ${fmt(totals(journal.entries.filter(e=>e.course===chosen.course)).actual)} למידה בקורס</p>
- <div class="list stack">${content||'<p class="blank">עדיין אין קבצים ברשימה. אפשר לתכנן ולתעד למידה גם בלי קובץ.</p>'}</div>`:'<p class="blank">רשימת הקורסים לא זמינה כרגע.</p>'}`)
+ ${chosen?`<div class="split"><h2>${esc(chosen.course)}</h2>${driveLink(chosen)}</div><p class="stack">Drive · הושלמו ${list.filter(finished).length} מתוך ${list.length} קבצים ברשימה · ${fmt(totals(journal.entries.filter(e=>e.course===chosen.course)).actual)} למידה בקורס</p>
+ <small>קישורי Drive שנוספו לתוכנית · הרשימה אינה מסתנכרנת אוטומטית עם התיקייה</small>
+ ${uploads.length?'<h2>העלאות לאתר · '+uploads.length+'</h2>'+rows(uploads):''}
+ ${extras.size?'<h2>ספריית ChatGPT · '+extras.size+'</h2><div class="guideFiles">'+guideFiles({links:[...extras.values()].sort((a,b)=>num({topic:a.name})-num({topic:b.name}))})+'</div>':''}
+ <h2>Drive · ${list.length}</h2>
+ <div class="list stack">${content||'<p class="blank">אין כרגע קישורי Drive ברשימה. אפשר לתכנן ולתעד למידה גם בלי קובץ.</p>'}</div>`:'<p class="blank">רשימת הקורסים לא זמינה כרגע.</p>'}`)
 }
 
 
@@ -132,33 +144,70 @@ function guideFiles(g){
   return `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${icon('file')}<span>${esc(link.name)}</span><small>${drive?'Drive':'ChatGPT'} ↗</small></a>`
  }).join('')
 }
+function taskLabel(x){
+ const f=guidance(x)?.focus
+ if(f?.pending&&x.available)return f.pending.split(',')[0]
+ return f?.label||x.topic
+}
+function writingExam(x){
+ return x.kind==='exam'&&[...guides.values()].some(g=>g.course===x.course&&g.focus?.writing)
+}
+function spacedReview(x,left,spent){
+ if(x.done||spent>=5||left<15)return []
+ const prior=journal.entries.filter(e=>e.course===x.course&&e.date<x.date)
+ const logged=new Set(prior.filter(e=>e.kind==='log').map(e=>e.task))
+ const preview=e=>x.date>dayKey()&&e.date>=dayKey()
+ const studied=prior.filter(e=>e.kind==='log'||(e.kind==='plan'&&(e.done||preview(e))&&!logged.has(e.id)))
+ const previous=prior.filter(e=>e.kind==='plan'&&e.minutes>=15&&(e.done||e.reviewed||preview(e)||logged.has(e.id))).map(e=>e.date).sort().at(-1)
+ const result=new Map()
+ for(const gap of [1,14,7,3]){
+  const due=shift(x.date,-gap)
+  const match=studied.filter(e=>e.date<=due&&(!previous||e.date>shift(previous,-gap))).sort((a,b)=>b.date.localeCompare(a.date))[0]
+  if(match)result.set(taskLabel(match),match.date)
+ }
+ return [...result].slice(0,left>=50?4:2)
+}
 function guideBody(x,g,spent){
- const left=Math.max(0,x.minutes-spent)
- const start=Math.min(10,Math.max(5,Math.floor(left/25)*5))
- const check=Math.min(20,Math.floor(left/5))
- const split=left<20?'':start+' דק׳ שליפה · '+(left-start-check)+' דק׳ תרגול · '+check+' דק׳ בדיקה'
- const recap=/סימולציה/.test(g.title)
- const timing=left<20?'':recap?(left-check)+' דק׳ בחומר סגור · '+check+' דק׳ בדיקה':split
- const files=guideFiles(g)
- return `<p class="instruction">${esc(g.action)}</p>
- ${files?'<div class="guideFiles">'+files+'</div>':(!x.source?'<small>לעבודה עם המחברת · אפשר לקשר קובץ דרך עריכה</small>':'')}
- ${timing&&!x.done?'<small class="guideTime">'+(spent?'לזמן שנותר':'חלוקה מוצעת')+' · '+timing+'</small>':''}`
+ const f=g?.focus||{},left=Math.max(0,x.minutes-spent)
+ const fresh=f.pending&&x.available
+ const last=journal.entries.filter(e=>e.kind==='log'&&e.course===x.course&&e.notes&&e.date<=x.date)
+  .reverse().sort((a,b)=>b.date.localeCompare(a.date))[0]
+ const previous=last&&!x.done?'<p><small>איפה עצרת בקורס · '+pretty(last.date)+'</small>'+esc(last.notes)+'</p>':''
+ let action=f.brief||(g&&left>45?g.action:'בחרי מושג אחד מהנושא, הסבירי אותו במילים שלך ובדקי מול הסיכום.')
+ if(fresh)action=f.reading?'קראי את הפתיחה בלבד. כתבי את הטענה המרכזית וראיה אחת, וסמני את הפסקה הבאה.':'פתחי את סיכום השיעור החדש בכותרת הראשונה. הסבירי מושג אחד ודוגמה אחת וסמני איפה להמשיך.'
+ if(left<=10)action=f.writing?'בדקי דרישה אחת מול הטיוטה וסמני תיקון אחד.':'שלפי פרט אחד מהנושא ובדקי אותו בסיכום.'
+ if(left<=2)action='סמני איפה להמשיך בפעם הבאה.'
+ if(!left)action='הזמן שתכננת הסתיים. תעדי איפה עצרת, גם אם נשאר חומר.'
+ const review=spacedReview(x,left,spent)
+ const start=review.length?(review.length>2?10:5):left>=20?5:0,check=left>=20?5:left>=5?2:0
+ const timing=[start&&(review.length?fmt(start)+' לחזרה':f.writing?'5 דק׳ לקריאת ההנחיות':fresh?'5 דק׳ להתמצאות':'5 דק׳ לשליפה'),fmt(left-start-check)+(f.writing?' לעבודה על התרגיל':' למיקוד בנושא'),check&&fmt(check)+' לבדיקה ולסימון נקודת עצירה'].filter(Boolean).join(' · ')
+ const more=f.more||(f.writing?'המשיכי לתרגיל דומה במודל ובדקי את התשובה לפי ההנחיות.':'המשיכי לתת־הנושא הבא בסיכום ובדקי את עצמך בשאלה אחת בכל פעם.')
+ const files=g&&!fresh&&!f.writing?guideFiles(g):f.writing&&f.supplement?guideFiles({links:[f.supplement]}):''
+ const availability=f.pending&&!x.done?'<p>'+esc(f.pending)+' · '+(fresh?'החומר זמין':f.optional?'רק אם יתקיים, בינתיים חזרה':'עד שהחומר יעלה, חזרה')+'</p>'+btn('availability:'+x.id,fresh?'החומר עדיין לא זמין':f.reading?'הקריאה זמינה':'השיעור התקיים','','outline'):''
+ const warmup=review.length?'<div class="panel stack"><b>חזרה מרווחת · '+fmt(start)+'</b><p>'+(x.date>dayKey()?'לפי התכנון, אם למדת את הנושאים האלה<br>':'')+review.map(([topic,date])=>pretty(date)+' · '+esc(topic)).join('<br>')+'</p><small>'+(f.writing?'כתבי כלל אחד מהזיכרון ויישמי אותו במשפט.':'בלי להציץ, הסבירי נקודה אחת מכל נושא. בדקי ותקני מול הסיכום.')+'</small>'+btn('review:'+x.id,x.reviewed?'✓ חזרתי על החומר':'סימון החזרה כבוצעה','','link')+'</div>':''
+ return availability+previous+warmup+
+ (f.languages?'<small>מיקוד זמני עד להעלאת חומרי הקורס</small>':'')+
+ (f.writing?'<small>הכנה לעבודה אינטגרטיבית</small>':'')+
+ (x.done?'<small>המקטע הושלם</small>':'<p class="instruction">'+esc(action)+'</p>'+
+ (left>45?'<p>אם נשאר זמן, עבדי בסבבים של עד 25 דקות. '+esc(fresh?'המשיכי לכותרת הבאה בחומר החדש.':more)+'</p>':'')+
+ (left>2?'<small class="guideTime">'+(spent?'לזמן שנותר':'חלוקה מוצעת')+' · '+timing+'</small>':''))+
+ (files?'<div class="guideFiles">'+(g.links.length>1?'<small>למקטע קצר בחרי רק את הקטע הרלוונטי</small>':'')+files+'</div>':fresh&&!x.source?'<small>אפשר לקשר את החומר החדש דרך עריכה</small>':'')
 }
 function nextStudy(entries,day){
  const next=entries.filter(e=>e.kind==='plan'&&!e.done&&e.date>day).sort((a,b)=>a.date.localeCompare(b.date))[0]
  if(!next)return ''
- return btn('day:'+next.date,`<span><small>המשימה הבאה · ${labelDay(next.date)} · ${fmt(next.minutes)}</small>${esc(next.course)} · ${esc(next.topic)}</span>${icon('arrow')}`,'','upNext')
+ return btn('day:'+next.date,`<span><small>המשימה הבאה · ${labelDay(next.date)} · ${fmt(next.minutes)}</small>${esc(next.course)} · ${esc(taskLabel(next))}</span>${icon('arrow')}`,'','upNext')
 }
 
 function entryList(arr,empty,showSteps=false){
  return arr.length?'<div class="list">'+arr.map(x=>{
-  const plan=x.kind==='plan',exam=x.kind==='exam',guide=showSteps&&guidance(x)
+  const plan=x.kind==='plan',exam=x.kind==='exam',guide=showSteps&&plan
   const spent=totals(journal.entries.filter(e=>e.task===x.id)).actual
-  const meta=[pretty(x.date),esc(x.course),exam?'מבחן / בוחן':plan?'תכנון של '+fmt(x.minutes):fmt(x.minutes)+' בפועל',plan&&spent?'נלמדו '+fmt(spent):''].filter(Boolean).join(' · ')
+  const meta=[pretty(x.date),esc(x.course),writingExam(x)?'עבודה אינטגרטיבית':exam?'מבחן / בוחן':plan?'תכנון של '+fmt(x.minutes):fmt(x.minutes)+' בפועל',plan&&spent?'נלמדו '+fmt(spent):''].filter(Boolean).join(' · ')
   const source=sources.find(s=>s.id===x.source),material=materials.find(m=>m.id===x.material)
   return `<div class="entry ${guide?'guided':''} ${x.done?'finished':''}">
     ${plan?btn('toggle:'+x.id,x.done?'✓':'<span class="visually">סימון כהושלם</span>','','check'):`<span class="icon ${exam?'c2':'c3'}">${icon(exam?'quiz':'time')}</span>`}
-    <div class="entryText"><small>${meta}</small><b>${esc(x.topic)}</b>${guide?guideBody(x,guide,spent):''}${x.notes?'<p>'+esc(x.notes)+'</p>':''}
+    <div class="entryText"><small>${meta}</small><b>${esc(taskLabel(x))}</b>${guide?guideBody(x,guidance(x),spent):''}${x.notes?'<p>'+esc(x.notes)+'</p>':''}
     ${driveLink(material)}${source?btn('open:'+source.id,esc(source.title),'file','link'):''}</div>
     <div class="row">${plan?btn('record:'+x.id,'תיעוד','time','active'):''}${btn('modify:'+x.id,'עריכה','','link')}</div></div>`
  }).join('')+'</div>':`<p class="blank">${empty}</p>`
@@ -232,13 +281,13 @@ function editor(kind,old,task,preset,file){
  modal((old?'עריכת ':'')+kindName[kind],`<form id="editor">
  <label>קורס<input name="course" required maxlength="80" list="known" value="${esc(base.course||'')}" placeholder="שם הקורס"></label>
  <datalist id="known">${courseNames().map(c=>'<option>'+esc(c)+'</option>').join('')}</datalist>
- <label>${log?'מה למדת?':plan?'מה תרצי ללמוד?':'שם הבחינה'}<input required name="topic" maxlength="180" value="${esc(base.topic||'')}" placeholder="${kind==='exam'?'מבחן סיום':'שיעור, נושא או פרק לקריאה'}"></label>
+ <label>${log?'מה למדת?':plan?'מה תרצי ללמוד?':'שם הבחינה'}<input required name="topic" maxlength="180" value="${esc(taskLabel(base)||'')}" placeholder="${kind==='exam'?'מבחן סיום':'שיעור, נושא או פרק לקריאה'}"></label>
  <div class="fields"><label>תאריך<input required type="date" name="date" value="${date}" ${log?'max="'+dayKey()+'"':''}></label>
  ${kind==='exam'?'':`<label>${log?'דקות בפועל':'דקות בתכנון'}<input type="number" inputmode="numeric" min="1" max="1440" required name="minutes" placeholder="דקות נטו" value="${old?.minutes||preset||(log?'':25)}"></label>`}</div>
  ${plan&&!old?'<label>חזרה שבועית<select name="weeks"><option value="1">פעם אחת</option>'+Array.from({length:15},(_,i)=>'<option value="'+(i+2)+'">כל שבוע במשך '+(i+2)+' שבועות</option>').join('')+'</select></label>':''}
  ${choices.length?`<label>מקור מקושר<select name="source"><option value="">ללא מקור</option>${choices.map(s=>`<option value="${s.id}" ${base.source===s.id?'selected':''}>${esc(s.title)}</option>`).join('')}</select></label>`:''}
  <label>${log?'איפה עצרת ומה נשאר לחזק?':'הערות'}<textarea name="notes" maxlength="600" rows="2">${esc(old?.notes||'')}</textarea></label>
- ${linked||plan||base.material?`<label class="completion"><input name="done" type="checkbox" ${(linked||old)?.done?'checked':''}>המשימה הושלמה</label>`:''}
+ ${linked||plan||base.material?`<label class="completion"><input name="done" type="checkbox" ${(linked||old)?.done?'checked':''}>${log&&!linked&&base.material?'סיימתי את כל הקובץ':'סיימתי את המקטע שתכננתי'}</label>`:''}
  <button class="primary" type="submit">שמירה ביומן</button>
  ${old?btn('removeEntry:'+old.id,'מחיקת הרשומה','','error'):''}</form>`)
  const form=$('#editor')
@@ -249,6 +298,11 @@ function editor(kind,old,task,preset,file){
   const entries=journal.entries.map(x=>x.id===linked?.id?{...x,done:f.has('done')}:x)
   for(let i=0;i<Number(f.get('weeks')||1);i++){
    const item={id:old?.id||crypto.randomUUID(),kind,course,topic,date:shift(f.get('date'),7*i),minutes:Number(f.get('minutes')),notes:f.get('notes').trim(),source:f.get('source')||'',task:linked?.id||'',material:base.material||file?.id||'',done:(plan||(!linked&&!!base.material))&&f.has('done')}
+   if(plan&&old&&topic===taskLabel(old)&&course===old.course){
+    item.topic=old.topic
+    if(old.available)item.available=true
+    if(old.reviewed&&item.date===old.date)item.reviewed=true
+   }
    if(old)entries[entries.findIndex(x=>x.id===old.id)]=item
    else entries.push(item)
   }
@@ -262,7 +316,7 @@ async function plannerAction(a,id){
  else if(a==='course'){activeCourse=id;courses()}
  else if(a==='scheduleFile'||a==='logFile'){
   const file=materials.find(m=>m.id===id)
-  const task=a==='logFile'?entries.find(t=>t.kind==='plan'&&!t.done&&(t.material===id||guidance(t)?.links.some(link=>link.drive===id))&&t.date<=dayKey()):null
+  const task=a==='logFile'?entries.find(t=>t.kind==='plan'&&!t.done&&(t.material===id||!t.available&&!guidance(t)?.focus?.writing&&guidance(t)?.links.some(link=>link.drive===id))&&t.date<=dayKey()):null
   editor(a==='logFile'?'log':'plan',null,task,null,file)
  }
  else if(a==='day'){selected=id;home()}
@@ -273,6 +327,8 @@ async function plannerAction(a,id){
  else if(a==='examNew')editor('exam')
  else if(a==='record')editor('log',null,x)
  else if(a==='modify')editor(x.kind,x)
+ else if(a==='review')await persist(entries.map(e=>e===x?{...e,reviewed:!e.reviewed}:e))
+ else if(a==='availability'&&guidance(x)?.focus?.pending)await persist(entries.map(e=>e===x?{...e,available:!e.available}:e))
  else if(a==='toggle')await persist(entries.map(e=>e===x?{...e,done:!e.done}:e))
  else if(a==='removeEntry')modal('למחוק את הרשומה?',`<p>${esc(x.topic)} · ${pretty(x.date)}</p><p>רק הרשומה הזאת תימחק. שאר התיעוד והמקורות יישמרו.</p>`+btn('erase:'+id,'מחיקה','','error outline'))
  else if(a==='erase')await persist(entries.filter(e=>e!==x))
@@ -358,7 +414,7 @@ function uploader(edit=false){
  if(demo&&!edit)return notice('להעלאת מקור פרטי יש להתחבר עם סיסמה')
  const old=edit?current:null
  if(old?.id==='sample')return notice('זהו שיעור לדוגמה. אפשר לערוך מקורות אישיים.')
- modal(edit?'עריכת המקור':'הוספת מקור','<form>'+(edit?'<p>עריכת הטקסט תאפס את תוצאות התרגול במקור הזה.</p>':'<label>קובץ עד 60 MB · PDF, Word, PowerPoint, TXT<input type="file" accept=".pdf,.docx,.pptx,.txt,.md"></label>')+'<label>שם השיעור<input name="title" maxlength="120" required value="'+esc(old?.title||'')+'"></label><label>קורס<input name="course" maxlength="80" list="courses" value="'+esc(old?.course||'')+'"></label><datalist id="courses">'+[...new Set(sources.filter(s=>s.id!=='sample').map(s=>s.course))].map(c=>'<option>'+esc(c)+'</option>').join('')+'</datalist><label>טקסט ללמידה<textarea placeholder="הדביקי טקסט או בחרי קובץ למעלה">'+esc(old?.text||'')+'</textarea></label><small>בדקי שהטקסט קריא לפני השמירה. לקובץ סרוק יש להוסיף טקסט ידנית.</small><button class="primary stack">שמירה והתחלת למידה</button></form>')
+ modal(edit?'עריכת המקור':'הוספת מקור','<form>'+(edit?'<p>עריכת הטקסט תאפס את תוצאות התרגול במקור הזה.</p>':'<label>קובץ עד 60 MB · PDF, Word, PowerPoint, TXT<input type="file" accept=".pdf,.docx,.pptx,.txt,.md"></label>')+'<label>שם השיעור<input name="title" maxlength="120" required value="'+esc(old?.title||'')+'"></label><label>קורס<input name="course" maxlength="80" list="courses" value="'+esc(old?.course||'')+'"></label><datalist id="courses">'+courseNames().map(c=>'<option>'+esc(c)+'</option>').join('')+'</datalist><label>טקסט ללמידה<textarea placeholder="הדביקי טקסט או בחרי קובץ למעלה">'+esc(old?.text||'')+'</textarea></label><small>בדקי שהטקסט קריא לפני השמירה. לקובץ סרוק יש להוסיף טקסט ידנית.</small><button class="primary stack">שמירה והתחלת למידה</button></form>')
  const form=$('dialog form'),field=form.querySelector('textarea'),fileInput=form.querySelector('[type=file]'),button=form.querySelector('button'),title=form.elements.namedItem('title')
  if(fileInput)fileInput.onchange=async()=>{
   const f=fileInput.files[0]
@@ -433,7 +489,7 @@ document.onchange=e=>{if(e.target.matches('.timer select')){duration=Number(e.ta
 document.onclick=async e=>{
  const button=e.target.closest('button[data-a]')
  if(!button||button.disabled)return
- const [a,id]=button.dataset.a.split(':')
+ const [a,...parts]=button.dataset.a.split(':'),id=parts.join(':')
  try{
   if(saving)return
   if(a==='close')return dialog.close()
