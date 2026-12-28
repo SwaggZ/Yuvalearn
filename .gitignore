@@ -1,0 +1,5 @@
+.env*
+.codex/
+.vercel/
+node_modules/
+public/vendor/
