@@ -103,3 +103,4 @@ section{margin-top:24px}h2{font-size:21px}.study,.login,dialog{padding:19px}.sou
 }
 @media(max-width:390px){.heading h1{font-size:24px}.hero{padding:16px}.timer .primary{padding:10px}.tile{padding:12px}.heading .primary svg{display:none}}
 @media print{header,button,.actions,#notice{display:none!important}.study{border:none}main{padding:0}}
+dialog .timer{width:100%;margin-top:16px}.hero h2{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}.hero p{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.login .brand{cursor:default}.source span{min-width:0}
