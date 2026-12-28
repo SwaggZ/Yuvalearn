@@ -73,6 +73,17 @@ export default async function handler(req,res){
   if(!sig||!eq(sig,mac('session:'+token))||!(Number(token.split('-')[0])>Date.now()))return send(401)
   try{
     await connect()
+    if(op==='planner'||op==='planSave'){
+      const path='planner/journal.json'
+      const exists=(await keysOf('planner')).includes(path)
+      const journal=exists?await read(path):{version:0,entries:[]}
+      if(op==='planner')return send(200,journal)
+      if(data?.version!==journal.version)return send(409)
+      if(!Array.isArray(data.entries)||Buffer.byteLength(JSON.stringify(data))>3000000)return send(413)
+      const next={version:journal.version+1,entries:data.entries}
+      await put(path,JSON.stringify(next))
+      return send(200,{version:next.version})
+    }
     if(op==='list'){
       const keys=await keysOf('meta')
       const records=[]
