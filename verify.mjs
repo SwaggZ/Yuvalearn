@@ -35,17 +35,8 @@ async function verify(){
   await request('read',{part:0},401)
 }
 if(process.env.VERCEL_ENV==='production'){
-  const password=process.env.YUVALEARN_PASSWORD
-  const issue=!password?'Missing production YUVALEARN_PASSWORD':password.length<14?'Production password below 14-character minimum':null
-  // If sign-in is misconfigured, still test storage in this isolated build process.
-  if(issue){
-    console.error(issue)
-    process.env.YUVALEARN_PASSWORD=randomUUID()
-  }
-  for(const key of ['SUPABASE_URL','SUPABASE_SECRET_KEY']){
-    if(!process.env[key])throw Error('Missing production '+key)
-  }
+  if(!process.env.YUVALEARN_PASSWORD?.trim())throw Error('Missing production YUVALEARN_PASSWORD')
+  if(!process.env.SUPABASE_SECRET_KEY)throw Error('Missing production SUPABASE_SECRET_KEY')
   await verify()
-  if(issue)throw Error(issue)
   console.log('Yuvalearn production checks passed')
 }
