@@ -20,7 +20,7 @@ async function verify(){
   }
   await request('read',{part:0},401)
   await request('login',{data:process.env.YUVALEARN_PASSWORD})
-  console.log('Verified password configuration and session gate')
+  console.log('Verified session gate')
   const marker=randomUUID()
   await request('write',{part:0,data:marker})
   try{
@@ -35,6 +35,17 @@ async function verify(){
   await request('read',{part:0},401)
 }
 if(process.env.VERCEL_ENV==='production'){
+  const password=process.env.YUVALEARN_PASSWORD
+  const issue=!password?'Missing production YUVALEARN_PASSWORD':password.length<14?'Production password below 14-character minimum':null
+  // If sign-in is misconfigured, still test storage in this isolated build process.
+  if(issue){
+    console.error(issue)
+    process.env.YUVALEARN_PASSWORD=randomUUID()
+  }
+  for(const key of ['SUPABASE_URL','SUPABASE_SECRET_KEY']){
+    if(!process.env[key])throw Error('Missing production '+key)
+  }
   await verify()
+  if(issue)throw Error(issue)
   console.log('Yuvalearn production checks passed')
 }
