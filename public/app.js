@@ -44,7 +44,7 @@ async function api(op,args={}){
  return response.json()
 }
 function login(){
- guides.clear();materials=[];activeCourse='';journal={version:0,entries:[]};courseFilter='';selected=dayKey();dialog.close();header.innerHTML='';sources=[];current=null;demo=false;view='login';questions=[];clearTimer()
+ drill=null;guides.clear();materials=[];activeCourse='';journal={version:0,entries:[]};courseFilter='';selected=dayKey();dialog.close();header.innerHTML='';sources=[];current=null;demo=false;view='login';questions=[];clearTimer()
  main.innerHTML='<div class="gate"><div class="panel login">'+brand+img+'<h1>היי יובל, טוב שחזרת!</h1><p>היכנסי למרחב הלמידה הפרטי שלך</p><form><label>סיסמה<input required type="password" autocomplete="current-password"></label><button class="primary">'+icon('lock')+'כניסה למרחב שלי</button><div class="error" role="alert"></div></form>'+btn('demo','התנסות ביומן לדוגמה','','link')+'</div></div>'
  $('form').onsubmit=async e=>{
   e.preventDefault();const button=$('form button');button.disabled=true
@@ -79,6 +79,80 @@ function rows(arr,action='open'){
 let materials=[],activeCourse=''
 const driveLink=item=>!demo&&item&&/^[\w-]+$/.test(item.id)?`<a class="drive" target="_blank" rel="noopener noreferrer" href="https://drive.google.com/${item.kind==='course'?'drive/folders/'+item.id:'file/d/'+item.id+'/view'}">${item.kind==='course'?'תיקיית הקורס ↗':'פתיחה בדרייב ↗'}</a>`:''
 const materialName=m=>(m.kind==='reading'?'קריאה · ':'')+m.topic
+let drill=null
+function practiceData(course){
+ const sets=[...guides.values()].filter(g=>g.course===course&&g.focus?.practice).map(g=>g.focus.practice)
+ const info=sets.find(s=>s.folder)
+ const stats=journal.entries.find(e=>e.kind==='practice'&&e.course===course)?.stats||{}
+ const pool=sets.flatMap(s=>s.items).map(q=>({...q,stat:stats[q.id]}))
+ return {pool,info,stats}
+}
+function practicePanel(course){
+ const {pool,info}=practiceData(course)
+ if(!pool.length)return ''
+ const used=pool.filter(q=>q.stat),missed=used.filter(q=>!q.stat.ok)
+ const lessons=[...new Set(pool.map(q=>q.n))].sort((a,b)=>a-b)
+ return '<section class="panel study"><div class="split"><h2>שחזורים ושאלות לדוגמה</h2>'+
+ (info?'<a class="drive" target="_blank" rel="noopener noreferrer" href="https://drive.google.com/drive/folders/'+esc(info.folder)+'">לתיקייה ↗</a>':'')+
+ '</div><p>פתרת '+used.length+' מתוך '+pool.length+' שאלות · '+(used.length-missed.length)+' נכונות בניסיון האחרון</p><progress value="'+used.length+'" max="'+pool.length+'"></progress>'+
+ '<p>בחרי שיעור לתרגול קצר</p><div class="actions">'+lessons.map(n=>btn('drillLesson:'+n,'שיעור '+n+' · '+pool.filter(q=>q.n===n&&q.stat).length+'/'+pool.filter(q=>q.n===n).length,'','outline')).join('')+'</div>'+
+ (missed.length?btn('drillErrors','חזרה על טעויות · '+missed.length,'repeat','wide stack active'):'')+
+ '<small class="stack">התשובות לפי הסימון בקבצים. אין כאן מפתח רשמי.</small></section>'
+}
+function openDrill(a,id){
+ const x=a==='drillTask'?journal.entries.find(e=>e.id===id):null
+ const course=x?.course||materials.find(m=>m.id===activeCourse)?.course
+ const {pool,info}=practiceData(course)
+ const lessons=x?guidance(x)?.focus?.practice?.lessons:[Number(id)]
+ const minutes=x?x.minutes-totals(journal.entries.filter(e=>e.task===id)).actual:30
+ const limit=x?(minutes>=50?5:minutes>=20?3:1):5
+ const candidates=pool.filter(q=>a==='drillErrors'?q.stat&&!q.stat.ok:lessons?.includes(q.n))
+ const rank=q=>!q.stat?0:!q.stat.ok?1:2
+ const sorted=shuffle(candidates).sort((a,b)=>rank(a)-rank(b))
+ const queue=[]
+ while(sorted.length&&queue.length<limit){
+  const next=sorted.findIndex(v=>!queue.some(q=>q.n===v.n)&&rank(v)===rank(sorted[0]))
+  queue.push(sorted.splice(Math.max(0,next),1)[0])
+ }
+ if(!queue.length)return notice('אין שאלות זמינות כרגע')
+ drill={course,queue,info,pos:0,hits:0,answer:null}
+ drawDrill()
+}
+function drawDrill(){
+ const {course,queue,info,pos,hits,answer}=drill,q=queue[pos]
+ if(!q){
+  const missed=practiceData(course).pool.filter(v=>v.stat&&!v.stat.ok).length
+  return modal('סיימת את התרגול','<h2>'+hits+' תשובות נכונות מתוך '+queue.length+'</h2><p>התוצאות נשמרו בקורס. תעדי את זמן התרגול כחלק מזמן הלמידה.</p><p>'+missed+' שאלות לחיזוק בקורס</p>'+btn('drillEnd','חזרה','back','primary'))
+ }
+ const source=info?.refs.find(r=>r.src===q.src),answered=answer!==null
+ const choices=q.opts.map((t,i)=>{
+  const label='אבגד'[i]+'. '+esc(t)
+  if(!answered)return btn('drillPick:'+i,label,'','choice outline')
+  return '<button disabled class="choice '+(i===q.key?'active':'outline')+'">'+(i===q.key?'✓ ':i===answer?'✗ ':'')+label+'</button>'
+ }).join('')
+ modal('שאלה '+(pos+1)+' מתוך '+queue.length,'<small>'+esc(course)+' · שיעור '+q.n+' · לפי הסימון בשחזור</small><progress value="'+(pos+Number(answered))+'" max="'+queue.length+'"></progress><h3>'+esc(q.q)+'</h3>'+choices+
+ (answered?'<div role="status"><b>'+(answer===q.key?'נכון!':'התשובה המסומנת היא '+ 'אבגד'[q.key])+'</b><p>'+esc(q.why)+'</p></div>'+
+ (source?'<div class="guideFiles">'+guideFiles({links:[source]})+'</div>':'')+
+ btn('drillNext',pos+1===queue.length?'לסיכום':'לשאלה הבאה','arrow','primary wide stack'):''))
+ dialog.scrollTop=0
+ if(answered)dialog.querySelector('[role=status]').scrollIntoView({block:'nearest'})
+}
+async function pickDrill(i){
+ const run=drill,q=run?.queue[run.pos]
+ if(!q||run.answer!==null||!q.opts[i])return
+ const old=journal.entries.find(e=>e.kind==='practice'&&e.course===run.course)
+ const prev=old?.stats?.[q.id],ok=i===q.key
+ const updated={id:old?.id||crypto.randomUUID(),kind:'practice',course:run.course,date:dayKey(),minutes:0,stats:{...old?.stats,[q.id]:{tries:(prev?.tries||0)+1,correct:(prev?.correct||0)+Number(ok),ok}}}
+ const entries=old?journal.entries.map(e=>e===old?updated:e):[...journal.entries,updated]
+ dialog.querySelector('.error').textContent='שומרת תשובה…'
+ if(!await persist(entries,true)||drill!==run)return
+ run.answer=i
+ if(ok)run.hits++
+ if(dialog.open)drawDrill()
+ else if(view==='courses')courses()
+}
+
+
 function courses(){
  const folders=materials.filter(m=>m.kind==='course')
  if(!folders.some(f=>f.id===activeCourse))activeCourse=folders[0]?.id
@@ -106,6 +180,7 @@ function courses(){
  <div class="actions filters">${folders.map(f=>btn('course:'+f.id,esc(f.course),'',chosen===f?'active':'outline')).join('')}</div>
  ${chosen?`<div class="split"><h2>${esc(chosen.course)}</h2>${driveLink(chosen)}</div><p class="stack">Drive · הושלמו ${list.filter(finished).length} מתוך ${list.length} קבצים ברשימה · ${fmt(totals(journal.entries.filter(e=>e.course===chosen.course)).actual)} למידה בקורס</p>
  <small>קישורי Drive שנוספו לתוכנית · הרשימה אינה מסתנכרנת אוטומטית עם התיקייה</small>
+ ${practicePanel(chosen.course)}
  ${uploads.length?'<h2>העלאות לאתר · '+uploads.length+'</h2>'+rows(uploads):''}
  ${extras.size?'<h2>ספריית ChatGPT · '+extras.size+'</h2><div class="guideFiles">'+guideFiles({links:[...extras.values()].sort((a,b)=>num({topic:a.name})-num({topic:b.name}))})+'</div>':''}
  <h2>Drive · ${list.length}</h2>
@@ -180,18 +255,20 @@ function guideBody(x,g,spent){
  if(!left)action='הזמן שתכננת הסתיים. תעדי איפה עצרת, גם אם נשאר חומר.'
  const review=spacedReview(x,left,spent)
  const start=review.length?(review.length>2?10:5):left>=20?5:0,check=left>=20?5:left>=5?2:0
- const timing=[start&&(review.length?fmt(start)+' לחזרה':f.writing?'5 דק׳ לקריאת ההנחיות':fresh?'5 דק׳ להתמצאות':'5 דק׳ לשליפה'),fmt(left-start-check)+(f.writing?' לעבודה על התרגיל':' למיקוד בנושא'),check&&fmt(check)+' לבדיקה ולסימון נקודת עצירה'].filter(Boolean).join(' · ')
+ const drillTime=f.practice&&left>=10&&!x.done?(left>=50?10:left>=20?5:2):0
+ const timing=[start&&(review.length?fmt(start)+' לחזרה':f.writing?'5 דק׳ לקריאת ההנחיות':fresh?'5 דק׳ להתמצאות':'5 דק׳ לשליפה'),fmt(left-start-check-drillTime)+(f.writing?' לעבודה על התרגיל':' למיקוד בנושא'),drillTime&&fmt(drillTime)+' לשאלות',check&&fmt(check)+' לבדיקה ולסימון נקודת עצירה'].filter(Boolean).join(' · ')
  const more=f.more||(f.writing?'המשיכי לתרגיל דומה במודל ובדקי את התשובה לפי ההנחיות.':'המשיכי לתת־הנושא הבא בסיכום ובדקי את עצמך בשאלה אחת בכל פעם.')
  const files=g&&!fresh&&!f.writing?guideFiles(g):f.writing&&f.supplement?guideFiles({links:[f.supplement]}):''
  const availability=f.pending&&!x.done?'<p>'+esc(f.pending)+' · '+(fresh?'החומר זמין':f.optional?'רק אם יתקיים, בינתיים חזרה':'עד שהחומר יעלה, חזרה')+'</p>'+btn('availability:'+x.id,fresh?'החומר עדיין לא זמין':f.reading?'הקריאה זמינה':'השיעור התקיים','','outline'):''
  const warmup=review.length?'<div class="panel stack"><b>חזרה מרווחת · '+fmt(start)+'</b><p>'+(x.date>dayKey()?'לפי התכנון, אם למדת את הנושאים האלה<br>':'')+review.map(([topic,date])=>pretty(date)+' · '+esc(topic)).join('<br>')+'</p><small>'+(f.writing?'כתבי כלל אחד מהזיכרון ויישמי אותו במשפט.':'בלי להציץ, הסבירי נקודה אחת מכל נושא. בדקי ותקני מול הסיכום.')+'</small>'+btn('review:'+x.id,x.reviewed?'✓ חזרתי על החומר':'סימון החזרה כבוצעה','','link')+'</div>':''
+ const train=f.practice?btn('drillTask:'+x.id,'תרגול משחזורים · '+(left>=50?'5 שאלות':left>=20?'3 שאלות':'שאלה אחת'),'quiz','active stack'):''
  return availability+previous+warmup+
  (f.languages?'<small>מיקוד זמני עד להעלאת חומרי הקורס</small>':'')+
  (f.writing?'<small>הכנה לעבודה אינטגרטיבית</small>':'')+
  (x.done?'<small>המקטע הושלם</small>':'<p class="instruction">'+esc(action)+'</p>'+
  (left>45?'<p>אם נשאר זמן, עבדי בסבבים של עד 25 דקות. '+esc(fresh?'המשיכי לכותרת הבאה בחומר החדש.':more)+'</p>':'')+
  (left>2?'<small class="guideTime">'+(spent?'לזמן שנותר':'חלוקה מוצעת')+' · '+timing+'</small>':''))+
- (files?'<div class="guideFiles">'+(g.links.length>1?'<small>למקטע קצר בחרי רק את הקטע הרלוונטי</small>':'')+files+'</div>':fresh&&!x.source?'<small>אפשר לקשר את החומר החדש דרך עריכה</small>':'')
+ train+(files?'<div class="guideFiles">'+(g.links.length>1?'<small>למקטע קצר בחרי רק את הקטע הרלוונטי</small>':'')+files+'</div>':fresh&&!x.source?'<small>אפשר לקשר את החומר החדש דרך עריכה</small>':'')
 }
 function nextStudy(entries,day){
  const next=entries.filter(e=>e.kind==='plan'&&!e.done&&e.date>day).sort((a,b)=>a.date.localeCompare(b.date))[0]
@@ -242,7 +319,7 @@ function home(){
  </aside></div>`)
 }
 function report(){
- const filtered=period(journal.entries,scope).filter(x=>!courseFilter||x.course===courseFilter)
+ const filtered=period(journal.entries,scope).filter(x=>x.kind!=='practice'&&(!courseFilter||x.course===courseFilter))
  const t=totals(filtered)
  const groups=[...new Set(filtered.map(x=>x.course))].map(course=>({course,...totals(filtered.filter(x=>x.course===course))})).sort((a,b)=>b.actual-a.actual)
  const logs=filtered.filter(x=>x.kind==='log').reverse().sort((a,b)=>b.date.localeCompare(a.date))
@@ -257,7 +334,7 @@ function report(){
 }
 
 
-async function persist(entries){
+async function persist(entries,quiet=false){
  if(saving)return
  saving=true
  const before=journal
@@ -267,6 +344,7 @@ async function persist(entries){
   const {version}=demo?{version:before.version+1}:await api('planSave',{data:{entries,version:before.version}})
   if(before!==journal)return
   journal={version,entries}
+  if(quiet)return true
   if(!courseNames().includes(courseFilter))courseFilter=''
   if(view==='chart')report();else if(view==='courses')courses();else home()
   notice(demo?'עודכן בהדגמה בלבד':'נשמר ביומן')
@@ -485,6 +563,10 @@ function tick(){
  })
 }
 setInterval(tick,1000)
+dialog.addEventListener('cancel',()=>{
+ if(drill&&view==='courses')courses()
+ drill=null
+})
 document.onchange=e=>{if(e.target.matches('.timer select')){duration=Number(e.target.value);clearTimer();tick()}}
 document.onclick=async e=>{
  const button=e.target.closest('button[data-a]')
@@ -492,7 +574,15 @@ document.onclick=async e=>{
  const [a,...parts]=button.dataset.a.split(':'),id=parts.join(':')
  try{
   if(saving)return
-  if(a==='close')return dialog.close()
+  if(a==='close'||a==='drillEnd'){
+   dialog.close()
+   if(drill&&view==='courses')courses()
+   drill=null
+   return
+  }
+  if(['drillTask','drillLesson','drillErrors'].includes(a))return openDrill(a,id)
+  if(a==='drillPick')return await pickDrill(Number(id))
+  if(a==='drillNext'&&drill&&drill.answer!==null){drill.pos++;drill.answer=null;return drawDrill()}
   if(view==='login'&&a!=='demo')return
   if(a==='demo'){demo=true;return await load()}
   if(a==='home'){selected=dayKey();return home()}
