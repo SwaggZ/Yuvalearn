@@ -24,25 +24,7 @@ async function verify(){
   const materials=await request('materials')
   if(!Array.isArray(materials))throw Error('Course index unavailable')
   console.log('Verified private course index',materials.length)
-  const {entries,guides,version}=await request('planner')
-  const incoming=guides.filter(g=>g.focus?.sessionImport)
-  if(incoming.length===1){
-    const {course,focus:{sessionImport:s}}=incoming[0]
-    const plans=entries.filter(e=>e.kind==='plan'&&e.course===course&&s.tasks.includes(e.id))
-    const valid=plans.length===s.tasks.length&&plans.every(e=>guides.some(g=>g.task_id===e.id&&[g.original,g.title].includes(e.topic)))
-    const prior=entries.filter(e=>e.kind==='log'&&e.course===course&&(e.date===s.date||s.tasks.includes(e.task)))
-    if(!valid||entries.some(e=>e.id===s.id)) console.log('Import skipped')
-    else if(prior.some(e=>e.date!==s.date)||prior.reduce((sum,e)=>sum+e.minutes,0)>s.minutes) console.log('Import conflict')
-    else {
-      const next=entries.map(e=>plans.includes(e)?{...e,done:true}:e)
-      const remainder=s.minutes-prior.reduce((sum,e)=>sum+e.minutes,0)
-      if(remainder)next.push({id:s.id,kind:'log',course,date:s.date,minutes:remainder,topic:s.topic,notes:s.notes,material:'',task:'',source:'',done:false})
-      await request('planSave',{data:{entries:next,version}})
-      const saved=await request('planner')
-      if(saved.entries.filter(e=>e.course===course&&e.date===s.date&&e.kind==='log').reduce((n,e)=>n+e.minutes,0)!==s.minutes||!plans.every(p=>saved.entries.some(e=>e.id===p.id&&e.done)))throw Error('Import verification failed')
-      console.log(remainder?'Import verified':'Import matched existing time')
-    }
-  }
+  const {entries,guides}=await request('planner')
   const tasks=entries.filter(e=>e.kind==='plan')
   const linked=tasks.filter(e=>guides.some(g=>g.task_id===e.id&&g.course===e.course&&g.title&&g.action))
   console.log('Verified guided tasks and scheduled minutes',linked.length,linked.reduce((sum,e)=>sum+e.minutes,0))
