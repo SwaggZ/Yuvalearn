@@ -95,18 +95,45 @@ function practicePanel(course){
  return '<section class="panel study"><div class="split"><h2>שחזורים ושאלות לדוגמה</h2>'+
  (info?'<a class="drive" target="_blank" rel="noopener noreferrer" href="https://drive.google.com/drive/folders/'+esc(info.folder)+'">לתיקייה ↗</a>':'')+
  '</div><p>פתרת '+used.length+' מתוך '+pool.length+' שאלות · '+(used.length-missed.length)+' נכונות בניסיון האחרון</p><progress value="'+used.length+'" max="'+pool.length+'"></progress>'+
- '<p>בחרי שיעור לתרגול קצר</p><div class="actions">'+lessons.map(n=>btn('drillLesson:'+n,'שיעור '+n+' · '+pool.filter(q=>q.n===n&&q.stat).length+'/'+pool.filter(q=>q.n===n).length,'','outline')).join('')+'</div>'+
+ btn('drillLesson:all','תרגול מכל השיעורים · '+pool.length+' שאלות','quiz','wide stack primary')+'<p>או בחרי שיעור · המספרים מציינים כמה פתרת מתוך כלל השאלות</p><div class="actions">'+lessons.map(n=>btn('drillLesson:'+n,'שיעור '+n+' · '+pool.filter(q=>q.n===n&&q.stat).length+'/'+pool.filter(q=>q.n===n).length,'','outline')).join('')+'</div>'+
  (missed.length?btn('drillErrors','חזרה על טעויות · '+missed.length,'repeat','wide stack active'):'')+
  '<small class="stack">התשובות לפי הסימון בקבצים. אין כאן מפתח רשמי.</small></section>'
+}
+function drillPool(course,scope){
+ const {pool}=practiceData(course)
+ if(scope==='errors')return pool.filter(q=>q.stat&&!q.stat.ok)
+ if(scope==='all')return pool
+ const lessons=scope.split(',').map(Number)
+ return pool.filter(q=>lessons.includes(q.n))
+}
+function drillChoice(course,scope){
+ const pool=drillPool(course,scope)
+ const unseen=pool.filter(q=>!q.stat)
+ const title=scope==='errors'?'חזרה על טעויות':scope==='all'?'כל השיעורים':(scope.includes(',')?'שיעורים ':'שיעור ')+scope.replaceAll(',',', ')
+ const block=(label,count,mode)=>{
+  if(!count)return ''
+  const sizes=[5,10,20].filter(n=>n<count)
+  return '<p><b>'+label+'</b></p><div class="actions">'+[...sizes,count].map(n=>btn('drillSize:'+mode+':'+n,n===count?'הכול ('+n+')':String(n),'',n===count?'active':'outline')).join('')+'</div>'
+ }
+ drill={course,scope}
+ modal(esc(title),'<p>'+pool.length+' שאלות במאגר הזה · '+unseen.length+' שטרם פתרת</p>'+
+ (pool.length?block(scope==='errors'?'כמה שאלות לנסות שוב?':'כמה שאלות לתרגל?',pool.length,'any')+
+ (unseen.length<pool.length?block('רק שאלות שטרם פתרת',unseen.length,'new'):'')+
+ '<p><small>שאלות חדשות מופיעות קודם. כל תשובה נשמרת בנפרד, גם אם תעצרי באמצע.</small></p>':'<p>לא נשארו שאלות לחזרה.</p>'))
+ dialog.scrollTop=0
 }
 function openDrill(a,id){
  const x=a==='drillTask'?journal.entries.find(e=>e.id===id):null
  const course=x?.course||materials.find(m=>m.id===activeCourse)?.course
- const {pool,info}=practiceData(course)
- const lessons=x?guidance(x)?.focus?.practice?.lessons:[Number(id)]
- const minutes=x?x.minutes-totals(journal.entries.filter(e=>e.task===id)).actual:30
- const limit=x?(minutes>=50?5:minutes>=20?3:1):5
- const candidates=pool.filter(q=>a==='drillErrors'?q.stat&&!q.stat.ok:lessons?.includes(q.n))
+ const scope=x?guidance(x)?.focus?.practice?.lessons.join(','):a==='drillErrors'?'errors':id
+ if(!course||!scope)return
+ if(!x)return drillChoice(course,scope)
+ const minutes=x.minutes-totals(journal.entries.filter(e=>e.task===id)).actual
+ startDrill(course,scope,minutes>=50?5:minutes>=20?3:1)
+}
+function startDrill(course,scope,limit,onlyNew=false){
+ const {info}=practiceData(course)
+ const candidates=drillPool(course,scope).filter(q=>!onlyNew||!q.stat)
  const rank=q=>!q.stat?0:!q.stat.ok?1:2
  const sorted=shuffle(candidates).sort((a,b)=>rank(a)-rank(b))
  const queue=[]
@@ -115,14 +142,14 @@ function openDrill(a,id){
   queue.push(sorted.splice(Math.max(0,next),1)[0])
  }
  if(!queue.length)return notice('אין שאלות זמינות כרגע')
- drill={course,queue,info,pos:0,hits:0,answer:null}
+ drill={course,scope,queue,info,pos:0,hits:0,answer:null}
  drawDrill()
 }
 function drawDrill(){
  const {course,queue,info,pos,hits,answer}=drill,q=queue[pos]
  if(!q){
   const missed=practiceData(course).pool.filter(v=>v.stat&&!v.stat.ok).length
-  return modal('סיימת את התרגול','<h2>'+hits+' תשובות נכונות מתוך '+queue.length+'</h2><p>התוצאות נשמרו בקורס. תעדי את זמן התרגול כחלק מזמן הלמידה.</p><p>'+missed+' שאלות לחיזוק בקורס</p>'+btn('drillEnd','חזרה','back','primary'))
+  return modal('סיימת את התרגול','<h2>'+hits+' תשובות נכונות מתוך '+queue.length+'</h2><p>התוצאות נשמרו בקורס. תעדי את זמן התרגול כחלק מזמן הלמידה.</p><p>'+missed+' שאלות לחיזוק בקורס</p>'+btn('drillMore','בחירת סבב נוסף','repeat','wide primary')+btn('drillEnd','חזרה','back','wide link'))
  }
  const source=info?.refs.find(r=>r.src===q.src),answered=answer!==null
  const choices=q.opts.map((t,i)=>{
@@ -138,7 +165,7 @@ function drawDrill(){
  if(answered)dialog.querySelector('[role=status]').scrollIntoView({block:'nearest'})
 }
 async function pickDrill(i){
- const run=drill,q=run?.queue[run.pos]
+ const run=drill,q=run?.queue?.[run.pos]
  if(!q||run.answer!==null||!q.opts[i])return
  const old=journal.entries.find(e=>e.kind==='practice'&&e.course===run.course)
  const prev=old?.stats?.[q.id],ok=i===q.key
@@ -261,7 +288,7 @@ function guideBody(x,g,spent){
  const files=g&&!fresh&&!f.writing?guideFiles(g):f.writing&&f.supplement?guideFiles({links:[f.supplement]}):''
  const availability=f.pending&&!x.done?'<p>'+esc(f.pending)+' · '+(fresh?'החומר זמין':f.optional?'רק אם יתקיים, בינתיים חזרה':'עד שהחומר יעלה, חזרה')+'</p>'+btn('availability:'+x.id,fresh?'החומר עדיין לא זמין':f.reading?'הקריאה זמינה':'השיעור התקיים','','outline'):''
  const warmup=review.length?'<div class="panel stack"><b>חזרה מרווחת · '+fmt(start)+'</b><p>'+(x.date>dayKey()?'לפי התכנון, אם למדת את הנושאים האלה<br>':'')+review.map(([topic,date])=>pretty(date)+' · '+esc(topic)).join('<br>')+'</p><small>'+(f.writing?'כתבי כלל אחד מהזיכרון ויישמי אותו במשפט.':'בלי להציץ, הסבירי נקודה אחת מכל נושא. בדקי ותקני מול הסיכום.')+'</small>'+btn('review:'+x.id,x.reviewed?'✓ חזרתי על החומר':'סימון החזרה כבוצעה','','link')+'</div>':''
- const train=f.practice?btn('drillTask:'+x.id,'תרגול משחזורים · '+(left>=50?'5 שאלות':left>=20?'3 שאלות':'שאלה אחת'),'quiz','active stack'):''
+ const train=f.practice?btn('drillTask:'+x.id,'תרגול משחזורים · '+(left>=50?'5 שאלות':left>=20?'3 שאלות':'שאלה אחת'),'quiz','active stack')+btn('drillCustom:'+x.id,'בחירת כמות שאלות','','link'):''
  return availability+previous+warmup+
  (f.languages?'<small>מיקוד זמני עד להעלאת חומרי הקורס</small>':'')+
  (f.writing?'<small>הכנה לעבודה אינטגרטיבית</small>':'')+
@@ -581,6 +608,15 @@ document.onclick=async e=>{
    return
   }
   if(['drillTask','drillLesson','drillErrors'].includes(a))return openDrill(a,id)
+  if(a==='drillCustom'){
+   const task=journal.entries.find(e=>e.id===id)
+   if(task)return drillChoice(task.course,guidance(task).focus.practice.lessons.join(','))
+  }
+  if(a==='drillMore'&&drill)return drillChoice(drill.course,drill.scope)
+  if(a==='drillSize'&&drill){
+   const [mode,size]=id.split(':')
+   return startDrill(drill.course,drill.scope,Number(size),mode==='new')
+  }
   if(a==='drillPick')return await pickDrill(Number(id))
   if(a==='drillNext'&&drill&&drill.answer!==null){drill.pos++;drill.answer=null;return drawDrill()}
   if(view==='login'&&a!=='demo')return
