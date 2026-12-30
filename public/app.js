@@ -145,6 +145,15 @@ function startDrill(course,scope,limit,onlyNew=false){
  drill={course,scope,queue,info,pos:0,hits:0,answer:null}
  drawDrill()
 }
+function drillFeedback(q,answer){
+ const correct=answer===q.key
+ const chosen='אבגד'[answer]+'׳',key='אבגד'[q.key]+'׳'
+ return '<div class="drill-result '+(correct?'drill-right':'drill-wrong')+'" tabindex="-1" role="status" aria-atomic="true">'+
+  '<h3><span aria-hidden="true">'+(correct?'✓':'✕')+'</span>'+(correct?'צדקת!':'טעית הפעם')+'</h3>'+
+  (correct?'':'<p>בחרת בתשובה '+chosen+'. התשובה הנכונה היא '+key+'.</p>')+
+  '<div class="solution"><b>'+(correct?'בחרת נכון · ':'התשובה הנכונה · ')+key+'</b>'+esc(q.opts[q.key])+'</div>'+
+  '<p><b>למה? </b>'+esc(q.why)+'</p></div>'
+}
 function drawDrill(){
  const {course,queue,info,pos,hits,answer}=drill,q=queue[pos]
  if(!q){
@@ -155,28 +164,46 @@ function drawDrill(){
  const choices=q.opts.map((t,i)=>{
   const label='אבגד'[i]+'. '+esc(t)
   if(!answered)return btn('drillPick:'+i,label,'','choice outline')
-  return '<button disabled class="choice '+(i===q.key?'active':'outline')+'">'+(i===q.key?'✓ ':i===answer?'✗ ':'')+label+'</button>'
+  const right=i===q.key,selected=i===answer
+  const tag=right?(selected?'✓ בחרת נכון':'✓ התשובה הנכונה'):selected?'✕ בחרת בתשובה שגויה':''
+  return '<div class="drill-option '+(right?'drill-right':selected?'drill-wrong':'')+'">'+
+   (tag?'<strong>'+tag+'</strong>':'')+label+'</div>'
  }).join('')
- modal('שאלה '+(pos+1)+' מתוך '+queue.length,'<small>'+esc(course)+' · שיעור '+q.n+' · לפי הסימון בשחזור</small><progress value="'+(pos+Number(answered))+'" max="'+queue.length+'"></progress><h3>'+esc(q.q)+'</h3>'+choices+
- (answered?'<div role="status"><b>'+(answer===q.key?'נכון!':'התשובה המסומנת היא '+ 'אבגד'[q.key])+'</b><p>'+esc(q.why)+'</p></div>'+
- (source?'<div class="guideFiles">'+guideFiles({links:[source]})+'</div>':'')+
- btn('drillNext',pos+1===queue.length?'לסיכום':'לשאלה הבאה','arrow','primary wide stack'):''))
+ modal('שאלה '+(pos+1)+' מתוך '+queue.length,'<small>'+esc(course)+' · שיעור '+q.n+' · לפי הסימון בשחזור</small><progress value="'+(pos+Number(answered))+'" max="'+queue.length+'"></progress><h3>'+esc(q.q)+'</h3>'+
+ (answered?drillFeedback(q,answer)+'<div class="drill-save" role="status">שומרת תשובה…</div>'+
+ '<div class="drill-action"></div>':'')+choices+
+ (answered&&source?'<div class="guideFiles">'+guideFiles({links:[source]})+'</div>':''))
  dialog.scrollTop=0
- if(answered)dialog.querySelector('[role=status]').scrollIntoView({block:'nearest'})
+ if(answered){
+  const result=dialog.querySelector('.drill-result')
+  result.focus({preventScroll:true})
+  result.scrollIntoView({block:'nearest'})
+ }
 }
-async function pickDrill(i){
+async function pickDrill(i,retry=false){
  const run=drill,q=run?.queue?.[run.pos]
- if(!q||run.answer!==null||!q.opts[i])return
+ if(!q||!q.opts[i]||(retry?!run.failed||run.answer!==i:run.answer!==null))return
  const old=journal.entries.find(e=>e.kind==='practice'&&e.course===run.course)
  const prev=old?.stats?.[q.id],ok=i===q.key
  const updated={id:old?.id||crypto.randomUUID(),kind:'practice',course:run.course,date:dayKey(),minutes:0,stats:{...old?.stats,[q.id]:{tries:(prev?.tries||0)+1,correct:(prev?.correct||0)+Number(ok),ok}}}
  const entries=old?journal.entries.map(e=>e===old?updated:e):[...journal.entries,updated]
- dialog.querySelector('.error').textContent='שומרת תשובה…'
- if(!await persist(entries,true)||drill!==run)return
  run.answer=i
+ run.failed=false
+ drawDrill()
+ const saved=await persist(entries,true)
+ if(drill!==run||!dialog.open)return
+ const action=dialog.querySelector('.drill-action')
+ const status=dialog.querySelector('.drill-save')
+ if(!saved){
+  run.failed=true
+  status.textContent='התשובה לא נשמרה.'
+  action.innerHTML=btn('drillRetry','ניסיון שמירה נוסף','repeat','wide outline')
+  return
+ }
  if(ok)run.hits++
- if(dialog.open)drawDrill()
- else if(view==='courses')courses()
+ status.textContent=''
+ action.innerHTML=btn('drillNext',run.pos+1===run.queue.length?'לסיכום':'לשאלה הבאה','arrow','primary wide')
+
 }
 
 
@@ -618,7 +645,8 @@ document.onclick=async e=>{
    return startDrill(drill.course,drill.scope,Number(size),mode==='new')
   }
   if(a==='drillPick')return await pickDrill(Number(id))
-  if(a==='drillNext'&&drill&&drill.answer!==null){drill.pos++;drill.answer=null;return drawDrill()}
+  if(a==='drillRetry'&&drill?.failed)return await pickDrill(drill.answer,true)
+  if(a==='drillNext'&&drill&&!drill.failed&&drill.answer!==null){drill.pos++;drill.answer=null;return drawDrill()}
   if(view==='login'&&a!=='demo')return
   if(a==='demo'){demo=true;return await load()}
   if(a==='home'){selected=dayKey();return home()}
