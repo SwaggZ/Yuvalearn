@@ -193,3 +193,19 @@ aside .entryText{min-width:130px}
  .guideFiles a{padding:9px;font-size:14px}
  .guideFiles small{font-size:11px}
 }
+
+/* Practice feedback remains readable without relying on answer colors. */
+.drill-result,.drill-option{overflow-wrap:anywhere;border-radius:16px;padding:14px 16px;margin:10px 0;border:1px solid var(--line)}
+.drill-option{color:#526660}
+.drill-option strong{display:block;font-size:15px;margin-bottom:3px}
+.drill-right{color:#10593b;background:#e7f8ed;border:2px solid #248455}
+.drill-wrong{color:#942532;background:#fff0ef;border:2px solid #c43c48}
+.drill-result{outline:none;scroll-margin:10px}
+.drill-result h3{display:flex;gap:9px;align-items:center;font-size:23px;line-height:1.25;margin:0 0 8px}
+.drill-result h3 span{display:grid;place-items:center;border-radius:50%;background:#126843;color:white;width:32px;height:32px;flex:none}
+.drill-wrong h3 span{background:#ab2736}
+.drill-result p{margin:6px 0;color:var(--ink)}
+.drill-result .solution{display:block;background:white;border-radius:10px;color:#10593b;padding:9px 12px;margin:9px 0;font-weight:700}
+.drill-result .solution b{display:block;font-size:14px}
+.drill-result .drill-save{color:#526660;font-size:14px}
+.drill-save:empty{display:none}
